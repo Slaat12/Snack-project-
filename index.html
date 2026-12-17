@@ -469,6 +469,113 @@ header nav>.cartbtn .count{position:static!important;min-width:21px!important;he
 .hero-actions{justify-content:center!important}
 .hero-actions .primary{margin-inline:auto!important}
 
+
+
+/* Fluid layout for phones, tablets and narrow screens */
+*,*::before,*::after{box-sizing:border-box}
+html{width:100%;max-width:100%;overflow-x:hidden;scroll-behavior:smooth}
+body{width:100%;max-width:100%;overflow-x:hidden}
+img,svg,video{max-width:100%;height:auto}
+button,input,textarea,select{max-width:100%;min-width:0}
+main,.hero,.section,.foot{min-width:0}
+.hero,.section{width:100%;padding-left:clamp(12px,4vw,20px);padding-right:clamp(12px,4vw,20px)}
+.hero-box{width:100%;min-width:0}
+.hero-copy,.hero-photo{min-width:0}
+.hero h1{font-size:clamp(34px,7vw,72px);overflow-wrap:anywhere}
+.hero p{font-size:clamp(12px,1.5vw,15px);overflow-wrap:break-word}
+.hero-actions{display:flex;justify-content:center!important;align-items:center}
+.hero-actions .primary{max-width:100%;white-space:normal}
+.products{grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(10px,1.7vw,17px)}
+.product,.info,.photo{min-width:0}
+.product img{display:block;width:100%;max-width:100%;object-fit:cover}
+.info h3,.desc{overflow-wrap:anywhere}
+.section-head{min-width:0;flex-wrap:wrap}
+.cats{max-width:100%;overscroll-behavior-x:contain;scrollbar-width:thin}
+.foot{width:100%;min-width:0;flex-wrap:wrap}
+.foot>div{min-width:0;overflow-wrap:anywhere}
+.modalbg{padding:12px}
+.modal,.checkout-modal{width:min(850px,100%);max-width:100%;max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain}
+.checkout-shell{padding:clamp(12px,3vw,22px)}
+.form{padding:clamp(12px,3vw,22px)}
+.grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:1000px){
+ .products{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:800px){
+ body{padding-bottom:calc(68px + env(safe-area-inset-bottom))}
+ .announcement{font-size:clamp(8px,2.4vw,11px);letter-spacing:.07em;padding:7px 8px}
+ header nav{width:100%;padding-left:clamp(8px,3vw,14px)!important;padding-right:clamp(8px,3vw,14px)!important;gap:clamp(4px,1.5vw,10px)!important}
+ header nav>.brand{font-size:clamp(13px,3.7vw,16px)!important;gap:6px!important}
+ header nav>.brand .logo{width:clamp(31px,9vw,36px)!important;height:clamp(31px,9vw,36px)!important;flex:0 0 auto}
+ header nav>.hamb{flex:0 0 34px!important;width:34px!important}
+ header nav>.cartbtn{flex:0 0 auto!important;padding:0 9px!important;white-space:nowrap}
+ .hero{margin-top:clamp(12px,3vw,20px)}
+ .hero-box{grid-template-columns:minmax(0,1fr) minmax(0,1fr);min-height:0}
+ .hero-copy{padding:clamp(17px,4vw,28px)!important}
+ .hero h1{font-size:clamp(30px,7vw,48px);line-height:1;letter-spacing:-.055em;margin:12px 0}
+ .hero p{font-size:clamp(11px,2.8vw,14px);line-height:1.5}
+ .hero-photo{min-height:clamp(150px,43vw,280px)}
+ .hero-photo img{width:78%;height:auto;aspect-ratio:1/1;max-height:none;object-fit:cover}
+ .sticker{width:clamp(48px,13vw,72px);height:clamp(48px,13vw,72px);font-size:clamp(8px,2vw,11px);border-width:2px!important}
+ .ticker{font-size:clamp(8px,2.2vw,10px);letter-spacing:.08em;padding:10px 8px;margin-top:16px}
+ .section{margin-top:clamp(32px,8vw,52px);margin-bottom:clamp(32px,8vw,52px)}
+ .section-head{align-items:flex-start;gap:8px}
+ .section-head>.sub{display:none}
+ .products{grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(9px,2.5vw,14px)}
+ .photo{height:clamp(112px,34vw,190px)}
+ .info{padding:clamp(9px,2.5vw,13px)}
+ .info h3{font-size:clamp(12px,3.4vw,15px)}
+ .desc{font-size:clamp(10px,2.7vw,12px);line-height:1.4}
+ .price{font-size:clamp(13px,3.5vw,16px)}
+ .add{width:34px;height:34px;flex:0 0 34px}
+ .cat{padding:9px 13px;font-size:11px}
+ .foot{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+ .foot>div:first-child{grid-column:1/-1}
+ .mobile-nav{padding-bottom:calc(7px + env(safe-area-inset-bottom))}
+}
+@media(max-width:520px){
+ .hero-box{grid-template-columns:minmax(0,1fr)}
+ .hero-copy{text-align:center;padding:22px 18px 15px!important}
+ .hero h1{font-size:clamp(36px,10vw,48px)}
+ .hero p{max-width:34em;margin:0 auto}
+ .hero-actions{margin-top:17px}
+ .hero-photo{min-height:clamp(150px,48vw,220px);padding:8px}
+ .hero-photo img{width:clamp(135px,48vw,205px);height:auto;aspect-ratio:1/1}
+ .sticker{right:8%;top:7%}
+ .section-head{display:block}
+ .section h2{font-size:clamp(26px,7.5vw,34px)}
+ .grid{grid-template-columns:minmax(0,1fr)}
+ .checkout-modal{width:100%}
+ .checkout-shell{padding:12px}
+ .modalhead{padding:14px 15px}
+ .checkout-heading{padding:18px 0 12px}
+ .foot{grid-template-columns:minmax(0,1fr)}
+ .foot>div:first-child{grid-column:auto}
+}
+@media(max-width:380px){
+ header nav{gap:3px!important}
+ header nav>.brand{font-size:12px!important;gap:4px!important}
+ header nav>.brand .logo{width:29px!important;height:29px!important;font-size:16px!important}
+ header nav>.hamb{width:30px!important;flex-basis:30px!important;font-size:19px!important}
+ header nav>.cartbtn{min-height:34px!important;padding:0 7px!important;font-size:11px!important}
+ .hero-copy{padding:18px 13px 12px!important}
+ .hero h1{font-size:34px}
+ .products{gap:8px}
+ .photo{height:112px}
+ .info{padding:8px}
+ .desc{font-size:10px}
+ .add{width:30px;height:30px;flex-basis:30px}
+ .mobile-nav{left:0;right:0}
+ .mobile-nav button{font-size:9px}
+}
+@media(min-width:801px) and (max-width:1100px){
+ .hero,.section{padding-left:24px;padding-right:24px}
+ .hero-box{min-height:360px}
+ .hero-copy{padding:36px 5%}
+ .hero h1{font-size:clamp(42px,5.4vw,60px)}
+ .hero-photo{min-height:300px}
+}
+
 </style></head><body>
 <div class="announcement">FRESHLY MADE • <b>UPSA, ACCRA</b> • YOUR SNACK BREAK STARTS HERE</div>
 <header><nav><button class="hamb" aria-label="Open menu" onclick="document.getElementById('links').classList.toggle('open')">☰</button><a class="brand" href="#"><span class="logo">🍟</span>SNACK O'CLOCK</a><div class="links" id="links"><a href="#menu">Our menu</a><a href="#contact">Contact</a></div><button class="cartbtn" onclick="openCart()" aria-label="Open basket">🛒 <span class="count" id="count">0</span></button></nav></header>
