@@ -102,6 +102,27 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
  .photo{height:112px}
 }
 
+
+/* Header alignment: keep navigation, basket and menu control on one clean line */
+nav{display:flex;align-items:center;justify-content:space-between}
+nav>.links{flex:1;justify-content:center;align-items:center}
+nav>div:last-child{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex:0 0 auto}
+.cartbtn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;line-height:1;white-space:nowrap;padding:0 17px}
+.count{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 5px;margin:0;line-height:1}
+.hamb{width:42px;height:42px;padding:0;display:none;align-items:center;justify-content:center;line-height:1;border-radius:50%;background:#fff3cc}
+@media(max-width:800px){
+ nav>.links{flex:none;justify-content:flex-start}
+ nav>div:last-child{gap:8px}
+ .cartbtn{min-height:42px;padding:0 14px}
+ .hamb{display:flex}
+}
+@media(max-width:480px){
+ nav{gap:8px}
+ nav>div:last-child{gap:6px}
+ .cartbtn{min-height:40px;padding:0 11px;font-size:12px}
+ .hamb{width:40px;height:40px;font-size:22px}
+}
+
 </style></head><body>
 <div class="announcement">FRESHLY MADE • <b>UPSA, ACCRA</b> • YOUR SNACK BREAK STARTS HERE</div>
 <header><nav><a class="brand" href="#"><span class="logo">🍟</span>SNACK O'CLOCK</a><div class="links" id="links"><a href="#menu">Our menu</a><a href="#how">How it works</a><a href="#delivery">Delivery</a><a href="#contact">Contact</a></div><div><button class="cartbtn" onclick="openCart()">🛒 Basket <span class="count" id="count">0</span></button><button class="hamb" onclick="document.getElementById('links').classList.toggle('open')">☰</button></div></nav></header>
