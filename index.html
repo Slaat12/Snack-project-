@@ -159,6 +159,29 @@ nav>div:last-child{display:flex;align-items:center;justify-content:flex-end;gap:
  .hero-photo{min-height:155px;padding:5px 0 16px}
  .hero-photo img{width:58%;height:135px;border-width:5px}
 }
+
+/* Compact homepage advert */
+.hero{margin-top:14px}
+.hero-box{min-height:0;grid-template-columns:1.1fr .9fr;border-radius:18px;box-shadow:none}
+.hero-copy{padding:24px 32px}
+.hero h1{font-size:clamp(34px,4vw,48px);line-height:1.02;margin:10px 0}
+.hero p{font-size:13px;line-height:1.5;margin:8px 0}
+.hero-actions{margin-top:13px}
+.hero-photo{min-height:230px}
+.hero-photo img{width:min(70%,300px);height:190px;border-width:6px;box-shadow:0 8px 18px #76530022}
+.ticker{margin-top:14px}
+@media(max-width:600px){
+ .hero{margin-top:10px;padding:0 12px}
+ .hero-box{grid-template-columns:1fr;border-radius:15px}
+ .hero-copy{padding:18px 18px 5px}
+ .hero h1{font-size:36px;line-height:1.02;margin:8px 0}
+ .hero p{font-size:12px;line-height:1.45;margin:6px 0}
+ .hero-actions{margin-top:10px}
+ .hero-actions button{padding:9px 14px;font-size:11px}
+ .hero-photo{min-height:135px;padding:0 0 10px}
+ .hero-photo img{width:54%;height:120px;border-width:5px}
+ .ticker{margin-top:10px}
+}
 </style></head><body>
 <div class="announcement">FRESHLY MADE • <b>UPSA, ACCRA</b> • YOUR SNACK BREAK STARTS HERE</div>
 <header><nav><a class="brand" href="#"><span class="logo">🍟</span>SNACK O'CLOCK</a><div class="links" id="links"><a href="#menu">Our menu</a><a href="#how">How it works</a><a href="#delivery">Delivery</a><a href="#contact">Contact</a></div><div><button class="cartbtn" onclick="openCart()">🛒 Basket <span class="count" id="count">0</span></button><button class="hamb" onclick="document.getElementById('links').classList.toggle('open')">☰</button></div></nav></header>
