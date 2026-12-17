@@ -344,9 +344,31 @@ nav>div:last-child{display:flex;align-items:center;justify-content:flex-end;gap:
  .mobile-nav button.active span:first-child{background:transparent;color:#151515}
 }
 
+
+/* Restore the original Snack O'Clock header while keeping the reference-inspired content layout */
+.announcement{display:block!important}
+header{background:#fffdf8ed!important;backdrop-filter:blur(12px);border-bottom:1px solid var(--line)!important;box-shadow:none!important}
+header nav{max-width:1150px!important;height:72px!important;margin:auto!important;padding:0 20px!important;display:flex!important;align-items:center!important;justify-content:space-between!important;gap:20px!important}
+header nav>.brand{order:0!important;justify-self:auto!important;font-size:19px!important;gap:10px!important;white-space:normal}
+header nav>.links{order:1!important;position:static!important;display:flex!important;flex:1!important;justify-content:center!important;align-items:center!important;gap:25px!important;padding:0!important;background:transparent!important;border:0!important;box-shadow:none!important}
+header nav>.cartbtn{order:2!important;position:static!important;width:auto!important;min-height:44px!important;padding:0 17px!important;border-radius:99px!important;background:#111!important;color:#fff!important;font-size:15px!important}
+header nav>.cartbtn .count{position:static!important;min-width:22px!important;height:22px!important;background:var(--y)!important;color:#111!important;font-size:15px!important}
+header nav>.hamb{order:3!important;display:none!important}
+@media(max-width:800px){
+ .announcement{display:block!important}
+ header nav{height:64px!important;padding:0 13px!important;gap:8px!important}
+ header nav>.brand{font-size:16px!important;gap:8px!important}
+ header nav>.brand .logo{width:38px!important;height:38px!important}
+ header nav>.links{display:none!important;position:absolute!important;top:64px!important;left:12px!important;right:12px!important;z-index:18!important;background:#fffdf8!important;padding:15px!important;border:1px solid var(--line)!important;border-radius:12px!important;box-shadow:0 8px 24px #00000012!important;flex-direction:column!important;align-items:flex-start!important;gap:15px!important}
+ header nav>.links.open{display:flex!important}
+ header nav>.cartbtn{order:2!important;width:auto!important;min-height:40px!important;padding:0 12px!important;background:#111!important;color:#fff!important;border-radius:99px!important;font-size:12px!important}
+ header nav>.cartbtn .count{background:var(--y)!important;color:#111!important}
+ header nav>.hamb{order:3!important;display:flex!important;width:40px!important;height:40px!important;background:transparent!important;color:#111!important;border-radius:50%!important;font-size:22px!important}
+}
+
 </style></head><body>
 <div class="announcement">FRESHLY MADE • <b>UPSA, ACCRA</b> • YOUR SNACK BREAK STARTS HERE</div>
-<header><nav><button class="hamb" aria-label="Open menu" onclick="document.getElementById('links').classList.toggle('open')">☰</button><a class="brand" href="#"><span class="logo">🍟</span>SNACK O'CLOCK</a><div class="links" id="links"><a href="#menu">Our menu</a><a href="#contact">Contact</a></div><button class="cartbtn" onclick="openCart()" aria-label="Open basket">🛒 <span class="count" id="count">0</span></button></nav></header>
+<header><nav><a class="brand" href="#"><span class="logo">🍟</span>SNACK O'CLOCK</a><div class="links" id="links"><a href="#menu">Our menu</a><a href="#contact">Contact</a></div><button class="cartbtn" onclick="openCart()" aria-label="Open basket">🛒 <span class="count" id="count">0</span></button><button class="hamb" aria-label="Open menu" onclick="document.getElementById('links').classList.toggle('open')">☰</button></nav></header>
 <main><section class="hero" id="home"><div class="hero-box"><div class="hero-copy"><h1>Good snacks.<br><span>Good mood.</span></h1><p>That little craving deserves attention. Get your favourite small chops and refreshing drinks delivered right to where you are in UPSA.</p><div class="hero-actions"><button class="primary" onclick="document.getElementById('menu').scrollIntoView({behavior:'smooth'})">Explore the menu ↗</button></div></div><div class="hero-photo"><img src="https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=900&q=85" alt="Golden samosas"></div></div></section><div class="ticker">EVERY MOMENT DESERVES A SNACK ✦ FRESH BITES ✦ GOOD VIBES ✦ DELIVERED TO YOU ✦</div>
 <section class="section" id="menu"><div class="section-head"><div><div class="kicker">THE GOOD STUFF</div><h2>What's on your mind?</h2><div class="sub">Pick your favourites. We'll take care of the cravings.</div></div><div class="sub">Made fresh • Packed with care</div></div><div class="menu-search"><input id="menuSearch" type="search" placeholder="Search snacks and drinks..." aria-label="Search the menu"></div><div class="cats" id="cats"><button class="cat active" data-cat="All">Everything</button><button class="cat" data-cat="Small chops">Small chops</button><button class="cat" data-cat="Drinks">Drinks</button><button class="cat" data-cat="Combos">Combo deals</button></div><div class="products" id="products"></div></section>
 </main>
