@@ -325,6 +325,25 @@ nav>div:last-child{display:flex;align-items:center;justify-content:flex-end;gap:
  header nav>.cartbtn{order:2}
 }
 
+
+/* Restore Snack O'Clock's original yellow, black and cream palette */
+@media(max-width:800px){
+ header nav>.cartbtn{background:#fff9ec;color:#151515}
+ header nav>.cartbtn .count{background:#ffc928;color:#151515}
+ .hero h1 span{color:#ffc928;text-shadow:1px 1px #151515,-1px -1px #151515,1px -1px #151515,-1px 1px #151515}
+ .hero-actions .primary{background:#151515;color:#fff}
+ .kicker{color:#a87300}
+ .menu-search input{border-color:#eee6d7;background:#fffdf8}
+ .cat{background:#fff;border:1px solid #eee6d7;color:#555}
+ .cat.active,.cat:hover{background:#ffc928;border-color:#ffc928;color:#151515}
+ .product{border-bottom-color:#eee6d7}
+ .price{background:#ffc928;color:#151515}
+ .add{background:#fff;color:#151515;border-color:#aaa}
+ .add:hover{background:#ffc928;color:#151515;border-color:#ffc928}
+ .mobile-nav button.active{background:#ffc928;color:#151515}
+ .mobile-nav button.active span:first-child{background:transparent;color:#151515}
+}
+
 </style></head><body>
 <div class="announcement">FRESHLY MADE • <b>UPSA, ACCRA</b> • YOUR SNACK BREAK STARTS HERE</div>
 <header><nav><button class="hamb" aria-label="Open menu" onclick="document.getElementById('links').classList.toggle('open')">☰</button><a class="brand" href="#"><span class="logo">🍟</span>SNACK O'CLOCK</a><div class="links" id="links"><a href="#menu">Our menu</a><a href="#contact">Contact</a></div><button class="cartbtn" onclick="openCart()" aria-label="Open basket">🛒 <span class="count" id="count">0</span></button></nav></header>
