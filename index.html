@@ -386,6 +386,8 @@ header nav>.cartbtn .count{position:static!important;min-width:21px!important;he
  header nav>.cartbtn .count{background:var(--y)!important;color:#111!important}
 }
 
+/* Restore the original yellow hero banner background */
+@media(max-width:800px){.hero-box{background:#ffc928!important}}
 </style></head><body>
 <div class="announcement">FRESHLY MADE • <b>UPSA, ACCRA</b> • YOUR SNACK BREAK STARTS HERE</div>
 <header><nav><button class="hamb" aria-label="Open menu" onclick="document.getElementById('links').classList.toggle('open')">☰</button><a class="brand" href="#"><span class="logo">🍟</span>SNACK O'CLOCK</a><div class="links" id="links"><a href="#menu">Our menu</a><a href="#contact">Contact</a></div><button class="cartbtn" onclick="openCart()" aria-label="Open basket">🛒 <span class="count" id="count">0</span></button></nav></header>
