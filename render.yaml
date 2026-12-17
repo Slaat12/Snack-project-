@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: snack-oclock-demo
+    runtime: static
+    buildCommand: ""
+    staticPublishPath: .
