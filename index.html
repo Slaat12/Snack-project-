@@ -388,6 +388,21 @@ header nav>.cartbtn .count{position:static!important;min-width:21px!important;he
 
 /* Restore the original yellow hero banner background */
 @media(max-width:800px){.hero-box{background:#ffc928!important}}
+
+/* Rounded, lifted yellow hero card */
+.hero-box{
+  background:#ffc928!important;
+  border-radius:24px!important;
+  box-shadow:0 14px 30px rgba(75,52,0,.16),0 4px 10px rgba(75,52,0,.08)!important;
+  transform:translateY(-2px);
+}
+@media(max-width:800px){
+  .hero-box{
+    border-radius:22px!important;
+    overflow:hidden!important;
+    box-shadow:0 12px 26px rgba(75,52,0,.17),0 3px 8px rgba(75,52,0,.08)!important;
+  }
+}
 </style></head><body>
 <div class="announcement">FRESHLY MADE • <b>UPSA, ACCRA</b> • YOUR SNACK BREAK STARTS HERE</div>
 <header><nav><button class="hamb" aria-label="Open menu" onclick="document.getElementById('links').classList.toggle('open')">☰</button><a class="brand" href="#"><span class="logo">🍟</span>SNACK O'CLOCK</a><div class="links" id="links"><a href="#menu">Our menu</a><a href="#contact">Contact</a></div><button class="cartbtn" onclick="openCart()" aria-label="Open basket">🛒 <span class="count" id="count">0</span></button></nav></header>
