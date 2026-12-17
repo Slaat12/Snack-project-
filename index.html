@@ -182,6 +182,79 @@ nav>div:last-child{display:flex;align-items:center;justify-content:flex-end;gap:
  .hero-photo img{width:54%;height:120px;border-width:5px}
  .ticker{margin-top:10px}
 }
+
+/* Chris B-inspired app layout: keep Snack O'Clock content and ordering flow */
+@media(min-width:801px){
+  body{background:#f7f5ef}
+  .announcement{display:none}
+  header{background:#fff;border-bottom:1px solid #eee9df}
+  nav{max-width:1080px;height:68px}
+  .hero{max-width:1080px;margin:22px auto 0}
+  .hero-box{min-height:235px;grid-template-columns:1.2fr .8fr;border-radius:20px;background:#ffc928}
+  .hero-copy{padding:28px 34px}
+  .hero h1{font-size:clamp(34px,4vw,48px);margin:0 0 9px}
+  .hero p{font-size:13px;max-width:390px}
+  .hero-photo{min-height:215px;background:transparent}
+  .hero-photo img{height:175px;width:min(78%,290px);border:5px solid #fff;border-radius:16px;transform:none;box-shadow:none}
+  .ticker{display:none}
+  .section{max-width:1080px;margin:30px auto 55px}
+  .section-head{margin-bottom:16px}
+  .section h2{font-size:30px}
+  .products{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+  .photo{height:155px}
+}
+@media(max-width:800px){
+  body{background:#f7f5ef;padding-bottom:76px}
+  .announcement{display:none}
+  header{background:#fff;border-bottom:1px solid #eee9df}
+  nav{height:62px;padding:0 15px}
+  .brand{font-size:16px}
+  .logo{width:36px;height:36px}
+  .links{display:none!important}
+  .hero{margin:13px auto 0;padding:0 13px}
+  .hero-box{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(105px,.85fr);align-items:center;min-height:160px;border-radius:17px;background:#ffc928}
+  .hero-copy{padding:17px 0 17px 17px;align-self:center}
+  .pill{font-size:8px;padding:5px 8px}
+  .hero h1{font-size:clamp(25px,7vw,34px);line-height:1;margin:7px 0}
+  .hero p{font-size:10px;line-height:1.4;margin:0;max-width:250px}
+  .hero-actions{margin-top:9px}
+  .hero-actions .primary{font-size:10px;padding:8px 11px}
+  .hero-photo{min-height:145px;padding:8px 8px 8px 0;background:transparent}
+  .hero-photo img{width:100%;height:118px;max-height:none;border:4px solid #fff;border-radius:13px;object-fit:cover;transform:none;box-shadow:none}
+  .ticker{display:none}
+  .section{margin:25px auto 35px;padding:0 13px}
+  .section-head{display:block;margin-bottom:13px}
+  .section-head>div:last-child{display:none}
+  .kicker{font-size:9px}
+  .section h2{font-size:24px;margin:3px 0}
+  .sub{font-size:11px}
+  .menu-search{margin:13px 0 10px}
+  .menu-search input{width:100%;max-width:none;border-radius:12px;background:#fff;padding:12px 14px}
+  .cats{gap:8px;padding:2px 0 12px}
+  .cat{background:#fff;border:1px solid #e9e3d8;padding:9px 14px;font-size:11px}
+  .cat.active{background:#171717;border-color:#171717;color:#fff}
+  .products{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .product{border:0;border-radius:14px;background:#fff;box-shadow:0 3px 13px #2418000a}
+  .photo{height:clamp(112px,34vw,145px);background:#f0ece4}
+  .info{padding:10px}
+  .info h3{font-size:12px;min-height:0;margin-bottom:4px}
+  .desc{font-size:10px;min-height:36px;margin-bottom:8px}
+  .price{font-size:12px}
+  .add{width:32px;height:32px;flex-basis:32px;background:#ffc928;color:#171717;font-weight:900}
+  .mobile-nav{background:#fff;padding:8px 8px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -4px 18px #24180010}
+  .mobile-nav button{font-size:10px}
+  .mobile-nav button.active{color:#171717}
+  .mobile-nav button.active span:first-child{background:#ffc928}
+  .footer{margin-top:28px}
+}
+@media(max-width:380px){
+  .hero-box{grid-template-columns:minmax(0,1.1fr) minmax(95px,.8fr)}
+  .hero-copy{padding-left:13px}
+  .hero h1{font-size:25px}
+  .hero p{font-size:9px}
+  .hero-photo img{height:105px}
+}
+
 </style></head><body>
 <div class="announcement">FRESHLY MADE • <b>UPSA, ACCRA</b> • YOUR SNACK BREAK STARTS HERE</div>
 <header><nav><a class="brand" href="#"><span class="logo">🍟</span>SNACK O'CLOCK</a><div class="links" id="links"><a href="#menu">Our menu</a><a href="#contact">Contact</a></div><div><button class="cartbtn" onclick="openCart()">🛒 Basket <span class="count" id="count">0</span></button><button class="hamb" onclick="document.getElementById('links').classList.toggle('open')">☰</button></div></nav></header>
