@@ -139,10 +139,30 @@ nav>div:last-child{display:flex;align-items:center;justify-content:flex-end;gap:
  .mobile-nav button.active span:first-child{background:var(--y);border-radius:11px;padding:3px 13px}
  nav{gap:8px}
 }
+/* Minimal opening hero banner */
+.hero{margin-top:18px}
+.hero-box{min-height:290px;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);border-radius:22px;box-shadow:none}
+.hero-copy{padding:30px clamp(24px,4vw,48px)}
+.hero h1{font-size:clamp(38px,4.5vw,56px);line-height:1;letter-spacing:-.06em;margin:0 0 12px}
+.hero p{font-size:13px;line-height:1.55;max-width:370px;margin:0}
+.hero-actions{margin-top:17px}
+.hero-photo{min-height:250px;background:transparent;display:flex;align-items:center;justify-content:center;padding:18px}
+.hero-photo img{width:min(78%,310px);height:220px;max-height:none;border:6px solid #fff9ec;border-radius:18px;transform:none;box-shadow:none}
+.sticker{display:none}
+@media(max-width:600px){
+ .hero{margin-top:12px}
+ .hero-box{grid-template-columns:1fr;min-height:0;border-radius:17px}
+ .hero-copy{padding:23px 22px 8px}
+ .hero h1{font-size:clamp(37px,10vw,46px);margin:0 0 9px}
+ .hero p{font-size:12px;line-height:1.5}
+ .hero-actions{margin-top:13px}
+ .hero-photo{min-height:155px;padding:5px 0 16px}
+ .hero-photo img{width:58%;height:135px;border-width:5px}
+}
 </style></head><body>
 <div class="announcement">FRESHLY MADE • <b>UPSA, ACCRA</b> • YOUR SNACK BREAK STARTS HERE</div>
 <header><nav><a class="brand" href="#"><span class="logo">🍟</span>SNACK O'CLOCK</a><div class="links" id="links"><a href="#menu">Our menu</a><a href="#how">How it works</a><a href="#delivery">Delivery</a><a href="#contact">Contact</a></div><div><button class="cartbtn" onclick="openCart()">🛒 Basket <span class="count" id="count">0</span></button><button class="hamb" onclick="document.getElementById('links').classList.toggle('open')">☰</button></div></nav></header>
-<main><section class="hero" id="home"><div class="hero-box"><div class="hero-copy"><span class="pill">✦ SMALL CHOPS. BIG JOY.</span><h1>Good snacks.<br><span>Good mood.</span></h1><p>That little craving deserves attention. Get your favourite small chops and refreshing drinks delivered right to where you are in UPSA.</p><div class="hero-actions"><button class="primary" onclick="document.getElementById('menu').scrollIntoView({behavior:'smooth'})">Order something good ↗</button><button class="secondary" onclick="document.getElementById('delivery').scrollIntoView({behavior:'smooth'})">How delivery works</button></div></div><div class="hero-photo"><img src="https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=900&q=85" alt="Golden samosas"><div class="sticker">MADE<br>WITH LOVE<br>FOR YOU</div></div></div></section><div class="ticker">EVERY MOMENT DESERVES A SNACK ✦ FRESH BITES ✦ GOOD VIBES ✦ DELIVERED TO YOU ✦</div>
+<main><section class="hero" id="home"><div class="hero-box"><div class="hero-copy"><h1>Good snacks.<br><span>Good mood.</span></h1><p>That little craving deserves attention. Get your favourite small chops and refreshing drinks delivered right to where you are in UPSA.</p><div class="hero-actions"><button class="primary" onclick="document.getElementById('menu').scrollIntoView({behavior:'smooth'})">Explore the menu ↗</button></div></div><div class="hero-photo"><img src="https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=900&q=85" alt="Golden samosas"></div></div></section><div class="ticker">EVERY MOMENT DESERVES A SNACK ✦ FRESH BITES ✦ GOOD VIBES ✦ DELIVERED TO YOU ✦</div>
 <section class="section" id="menu"><div class="section-head"><div><div class="kicker">THE GOOD STUFF</div><h2>What's on your mind?</h2><div class="sub">Pick your favourites. We'll take care of the cravings.</div></div><div class="sub">Made fresh • Packed with care</div></div><div class="cats" id="cats"><button class="cat active" data-cat="All">Everything</button><button class="cat" data-cat="Small chops">Small chops</button><button class="cat" data-cat="Drinks">Drinks</button><button class="cat" data-cat="Combos">Combo deals</button></div><div class="products" id="products"></div></section>
 <section class="promo"><div class="promo-box"><div><small>MAKE IT A SNACK DATE</small><h3>More bites, more smiles.</h3><p>Build your basket with your favourite bites and drinks.</p></div><button class="primary" onclick="document.getElementById('menu').scrollIntoView({behavior:'smooth'})">Find your favourites →</button></div></section>
 <section class="section" id="how"><div class="kicker">EASY AS 1, 2, 3</div><h2>From craving to doorstep.</h2><p class="sub">A simple way to get your Snack O'Clock fix.</p><div class="steps"><article class="step"><div class="num">01</div><h3>Choose your snacks</h3><p>Browse the menu, add what you love and adjust quantities in your basket.</p></article><article class="step"><div class="num">02</div><h3>Tell us where you are</h3><p>Enter your phone number, choose LBC, SCH or YAB, and add your room number.</p></article><article class="step"><div class="num">03</div><h3>Relax. It's on the way.</h3><p>Choose your payment preference and confirm. We'll contact you to coordinate your order.</p></article></div></section>
