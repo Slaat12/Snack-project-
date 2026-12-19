@@ -45,7 +45,7 @@ function makeOrderNumber() {
   return "SOC-" + Date.now().toString(36).toUpperCase() + "-" + Math.random().toString(36).slice(2, 6).toUpperCase();
 }
 function customerAuth(req, res, next) {
-  const token = (req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
+  const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
   if (!token) return res.status(401).json({ error: "Please sign in to view your account." });
   try {
     const payload = jwt.verify(token, process.env.JWT_SECRET);
@@ -57,7 +57,7 @@ function customerAuth(req, res, next) {
   }
 }
 function normalizePhone(value) {
-  let digits = String(value || "").replace(/\\D/g, "");
+  let digits = String(value || "").replace(/\D/g, "");
   if (digits.startsWith("233")) digits = "0" + digits.slice(3);
   return digits;
 }
@@ -194,7 +194,7 @@ app.post("/api/orders", orderLimiter, async (req, res) => {
     const authHeader = req.headers.authorization || "";
     if (authHeader) {
       try {
-        const customerPayload = jwt.verify(authHeader.replace(/^Bearer\\s+/i, ""), process.env.JWT_SECRET);
+        const customerPayload = jwt.verify(authHeader.replace(/^Bearer\s+/i, ""), process.env.JWT_SECRET);
         if (customerPayload.role === "customer" && customerPayload.customerId) customerId = customerPayload.customerId;
         else return res.status(401).json({ error: "Please sign in again before placing your order." });
       } catch {
