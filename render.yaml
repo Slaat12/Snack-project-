@@ -1,6 +1,17 @@
 services:
   - type: web
-    name: snack-oclock-demo
-    runtime: static
-    buildCommand: ""
-    staticPublishPath: .
+    name: snack-oclock
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
