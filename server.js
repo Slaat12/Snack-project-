@@ -297,20 +297,22 @@ app.get("/api/admin/orders", adminAuth, async (_req, res) => {
 app.patch("/api/admin/orders/:id/status", adminAuth, async (req, res) => {
   const status = String(req.body?.status || "");
   const id = Number(req.params.id);
-  if (!Number.isSafeInteger(id) || id < 1 || !statuses.includes(status)) {
-    return res.status(400).json({ error: "Invalid order or status." });
-  }
+  if (!Number.isSafeInteger(id) || id < 1 || !statuses.includes(status)) return res.status(400).json({ error: "Invalid order or status." });
+  const client = await pool.connect();
   try {
-    const result = await pool.query(
-      "UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id, status",
-      [status, id]
-    );
-    if (!result.rowCount) return res.status(404).json({ error: "Order not found." });
-    res.json({ ok: true, order: result.rows[0] });
+    await client.query("BEGIN");
+    const previous = await client.query("SELECT id,status FROM orders WHERE id=$1 FOR UPDATE", [id]);
+    if (!previous.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Order not found." }); }
+    const oldStatus = previous.rows[0].status;
+    const updated = await client.query("UPDATE orders SET status=$1,updated_at=NOW() WHERE id=$2 RETURNING id,status", [status,id]);
+    if (oldStatus !== status) await client.query("INSERT INTO order_activity (order_id,actor_role,action,old_status,new_status) VALUES ($1,'admin','status_changed',$2,$3)", [id,oldStatus,status]);
+    await client.query("COMMIT");
+    res.json({ ok: true, order: updated.rows[0] });
   } catch (error) {
+    await client.query("ROLLBACK");
     console.error("Updating order failed:", error.message);
     res.status(500).json({ error: "Could not update order status." });
-  }
+  } finally { client.release(); }
 });
 
 
