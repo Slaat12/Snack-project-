@@ -301,7 +301,8 @@ app.patch("/api/admin/orders/:id/status", adminAuth, async (req, res) => {
   }
 });
 
-app.use(express.static(path.join(__dirname)));
+app.use(express.static(path.join(__dirname), { index: false }));
+app.get("/", (_req, res) => res.sendFile(path.join(__dirname, "index.html")));
 app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "index.html")));
 
 async function ensureCustomerSchema() {
