@@ -41,3 +41,28 @@ ALTER TABLE orders
   ADD COLUMN IF NOT EXISTS customer_id BIGINT REFERENCES customers(id) ON DELETE SET NULL;
 
 CREATE INDEX IF NOT EXISTS orders_customer_id_idx ON orders(customer_id, created_at DESC);
+
+
+-- Employee accounts for the shared order manager.
+CREATE TABLE IF NOT EXISTS staff_users (
+  id BIGSERIAL PRIMARY KEY,
+  full_name VARCHAR(100) NOT NULL,
+  email VARCHAR(160) NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Keeps a record of who changed an order and when.
+CREATE TABLE IF NOT EXISTS order_activity (
+  id BIGSERIAL PRIMARY KEY,
+  order_id BIGINT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  staff_id BIGINT REFERENCES staff_users(id) ON DELETE SET NULL,
+  actor_role VARCHAR(20) NOT NULL CHECK (actor_role IN ('staff','admin','system')),
+  action VARCHAR(40) NOT NULL,
+  old_status VARCHAR(20),
+  new_status VARCHAR(20),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS order_activity_created_idx ON order_activity(created_at DESC);
+CREATE INDEX IF NOT EXISTS order_activity_staff_idx ON order_activity(staff_id, created_at DESC);
