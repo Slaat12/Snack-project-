@@ -414,8 +414,9 @@ app.get("/api/admin/overview", adminAuth, async (_req, res) => {
     const daily = await pool.query("SELECT created_at::date AS day,COUNT(*)::int AS orders,COUNT(*) FILTER (WHERE status='Completed')::int AS completed,COUNT(*) FILTER (WHERE status='Cancelled')::int AS cancelled,COALESCE(SUM(subtotal) FILTER (WHERE status='Completed'),0)::numeric(12,2) AS sales FROM orders WHERE created_at >= CURRENT_DATE - INTERVAL '6 days' GROUP BY created_at::date ORDER BY day DESC");
     const staff = await pool.query("SELECT s.id,s.full_name,s.email,s.active,COUNT(DISTINCT a.order_id) FILTER (WHERE a.new_status='Completed')::int AS completed_orders,COUNT(DISTINCT a.order_id) FILTER (WHERE a.new_status='Cancelled')::int AS cancelled_orders,COUNT(a.id)::int AS actions FROM staff_users s LEFT JOIN order_activity a ON a.staff_id=s.id AND a.created_at::date=CURRENT_DATE GROUP BY s.id ORDER BY completed_orders DESC,s.full_name");
     const activity = await pool.query("SELECT a.id,a.order_id,o.order_number,s.full_name AS staff_name,a.actor_role,a.action,a.old_status,a.new_status,a.created_at FROM order_activity a LEFT JOIN orders o ON o.id=a.order_id LEFT JOIN staff_users s ON s.id=a.staff_id ORDER BY a.created_at DESC LIMIT 100");
+    const pendingOrders = await pool.query("SELECT id,order_number,customer_name,phone,items,fulfillment_method,delivery_location,room_number,payment_method,requested_time,scheduled_time,subtotal,created_at FROM orders WHERE status='Pending' ORDER BY created_at ASC LIMIT 50");
     res.set("Cache-Control", "no-store");
-    res.json({ summary: summary.rows[0], daily: daily.rows, staff: staff.rows, activity: activity.rows });
+    res.json({ summary: summary.rows[0], daily: daily.rows, staff: staff.rows, activity: activity.rows, pending_orders: pendingOrders.rows });
   } catch (error) {
     console.error("Admin overview failed:", error.message);
     res.status(500).json({ error: "Could not load the business overview." });
