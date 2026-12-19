@@ -190,16 +190,15 @@ app.post("/api/orders", orderLimiter, async (req, res) => {
     const room = body.room_number ? String(body.room_number).trim() : null;
     const notes = body.notes ? String(body.notes).trim().slice(0, 1000) : null;
     const rawItems = Array.isArray(body.items) ? body.items : [];
-    let customerId = null;
     const authHeader = req.headers.authorization || "";
-    if (authHeader) {
-      try {
-        const customerPayload = jwt.verify(authHeader.replace(/^Bearer\s+/i, ""), process.env.JWT_SECRET);
-        if (customerPayload.role === "customer" && customerPayload.customerId) customerId = customerPayload.customerId;
-        else return res.status(401).json({ error: "Please sign in again before placing your order." });
-      } catch {
-        return res.status(401).json({ error: "Your account session has expired. Please sign in again." });
-      }
+    if (!/^Bearer\\s+/i.test(authHeader)) return res.status(401).json({ error: "Please sign in or create an account before placing an order." });
+    let customerId;
+    try {
+      const customerPayload = jwt.verify(authHeader.replace(/^Bearer\\s+/i, ""), process.env.JWT_SECRET);
+      if (customerPayload.role !== "customer" || !customerPayload.customerId) throw new Error("Invalid customer token");
+      customerId = customerPayload.customerId;
+    } catch {
+      return res.status(401).json({ error: "Your account session has expired. Please sign in again." });
     }
 
     if (name.length < 2 || name.length > 100) return res.status(400).json({ error: "Enter your full name." });
