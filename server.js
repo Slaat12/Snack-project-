@@ -118,6 +118,24 @@ app.post("/api/orders", orderLimiter, async (req, res) => {
   }
 });
 
+
+const trackingLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 12, standardHeaders: true, legacyHeaders: false });
+
+app.get("/api/orders/track", trackingLimiter, async (req, res) => {
+  const orderNumber = String(req.query.order_number || "").trim().toUpperCase();
+  const phone = String(req.query.phone || "").replace(/\\D/g, "");
+  if (!/^SOC-[A-Z0-9]+-[A-Z0-9]{4}$/.test(orderNumber) || phone.length < 7 || phone.length > 15) return res.status(400).json({ error: "Enter a valid order reference and phone number." });
+  try {
+    const result = await pool.query("SELECT order_number, status, created_at, updated_at FROM orders WHERE UPPER(order_number) = $1 AND regexp_replace(phone, '[^0-9]', '', 'g') = $2 LIMIT 1", [orderNumber, phone]);
+    if (!result.rowCount) return res.status(404).json({ error: "We could not find that order. Check your reference and phone number." });
+    res.set("Cache-Control", "no-store");
+    res.json({ ok: true, order: result.rows[0] });
+  } catch (error) {
+    console.error("Order tracking failed:", error.message);
+    res.status(500).json({ error: "We could not check your order right now. Please try again." });
+  }
+});
+
 app.post("/api/admin/login", loginLimiter, (req, res) => {
   const email = String(req.body?.email || "").trim().toLowerCase();
   const password = String(req.body?.password || "");
