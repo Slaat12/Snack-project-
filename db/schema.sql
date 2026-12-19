@@ -1,0 +1,25 @@
+-- Run this file in the Neon SQL Editor for the snack_oclock_db database.
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+CREATE TABLE IF NOT EXISTS orders (
+  id BIGSERIAL PRIMARY KEY,
+  order_number VARCHAR(40) NOT NULL UNIQUE,
+  customer_name VARCHAR(100) NOT NULL,
+  phone VARCHAR(25) NOT NULL,
+  fulfillment_method VARCHAR(20) NOT NULL CHECK (fulfillment_method IN ('Delivery','Pickup')),
+  delivery_location VARCHAR(160),
+  room_number VARCHAR(80),
+  payment_method VARCHAR(40) NOT NULL,
+  requested_time VARCHAR(40) NOT NULL DEFAULT 'As soon as possible',
+  scheduled_time VARCHAR(10),
+  notes TEXT,
+  subtotal NUMERIC(10,2) NOT NULL CHECK (subtotal >= 0),
+  items JSONB NOT NULL CHECK (jsonb_typeof(items) = 'array'),
+  status VARCHAR(20) NOT NULL DEFAULT 'Pending'
+    CHECK (status IN ('Pending','Accepted','Preparing','Ready','Completed','Cancelled')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS orders_created_at_idx ON orders (created_at DESC);
+CREATE INDEX IF NOT EXISTS orders_status_idx ON orders (status);
