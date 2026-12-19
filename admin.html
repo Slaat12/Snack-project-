@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#ffc928">
-<title>Snack O'Clock | Order Manager</title>
+<title>Snack O'Clock | Staff Order Manager</title>
 <style>
 :root{--yellow:#ffc928;--ink:#171717;--paper:#fffaf2;--line:#eee5d7;--muted:#777}
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
@@ -35,16 +35,16 @@ input{width:100%;padding:13px;border:1px solid #ddd4c5;border-radius:10px;backgr
 </style>
 </head>
 <body>
-<header class="top"><div class="brand"><span>🍟</span>SNACK O'CLOCK <small> / ORDER MANAGER</small></div><button id="logout" class="primary hidden">Log out</button></header>
+<header class="top"><div class="brand"><span>🍟</span>SNACK O'CLOCK <small> / STAFF ORDER MANAGER</small></div><button id="logout" class="primary hidden">Log out</button></header>
 <main class="wrap">
 <section id="loginPanel" class="login">
   <div class="muted" style="font-size:10px;font-weight:950;letter-spacing:.14em">STAFF ACCESS</div>
-  <h1>Welcome back.</h1><p class="muted">Sign in to view and manage Snack O'Clock orders.</p>
-  <form id="loginForm"><label for="email">Admin email</label><input id="email" type="email" autocomplete="username" required placeholder="admin@example.com"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required placeholder="Enter your password"><button class="primary full">Sign in</button></form>
+  <h1>Welcome back.</h1><p class="muted">Sign in with the employee account created by your administrator.</p>
+  <form id="loginForm"><label for="email">Work email</label><input id="email" type="email" autocomplete="username" required placeholder="employee@example.com"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required placeholder="Enter your password"><button class="primary full">Sign in</button></form>
   <div id="loginError" class="error"></div>
 </section>
 <section id="dashboard" class="hidden">
-  <div class="headrow"><div><div class="muted" style="font-size:10px;font-weight:950;letter-spacing:.13em">LIVE ORDER CONTROL</div><h1>Orders</h1><div class="muted" style="font-size:12px">New orders refresh automatically every 15 seconds.</div></div><div class="actions"><button id="refresh" class="yellow">↻ Refresh</button></div></div>
+  <div class="headrow"><div><div class="muted" style="font-size:10px;font-weight:950;letter-spacing:.13em">LIVE ORDER CONTROL</div><h1>Shared orders</h1><div class="muted" style="font-size:12px">All employees work from this shared queue. Status changes are recorded under your account. Refreshes every 15 seconds.</div></div><div class="actions"><button id="refresh" class="yellow">↻ Refresh</button></div></div>
   <div class="stats">
     <div class="stat"><b id="pendingCount">0</b><span>PENDING</span></div>
     <div class="stat"><b id="activeCount">0</b><span>IN PROGRESS</span></div>
@@ -58,21 +58,21 @@ input{width:100%;padding:13px;border:1px solid #ddd4c5;border-radius:10px;backgr
 
 <script>
 const statuses=["Pending","Accepted","Preparing","Ready","Completed","Cancelled"];
-let currentFilter="All",timer=null,adminToken=sessionStorage.getItem("snackAdminToken")||"";
+let currentFilter="All",timer=null,staffToken=sessionStorage.getItem("snackStaffToken")||"";
 const el=id=>document.getElementById(id);
 function showError(msg){el("loginError").textContent=msg;el("loginError").style.display="block"}
 function money(n){return "GH₵"+Number(n||0).toFixed(2)}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function dateLabel(s){return new Date(s).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"})}
-async function api(url,options={}){const response=await fetch(url,{...options,headers:{"Content-Type":"application/json",...(adminToken?{Authorization:"Bearer "+adminToken}:{}),...(options.headers||{})}});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Request failed.");return data}
-async function signIn(e){e.preventDefault();el("loginError").style.display="none";try{const result=await api("/api/admin/login",{method:"POST",body:JSON.stringify({email:el("email").value.trim(),password:el("password").value})});adminToken=result.token;sessionStorage.setItem("snackAdminToken",adminToken);showDashboard()}catch(error){showError(error.message)}}
+async function api(url,options={}){const response=await fetch(url,{...options,headers:{"Content-Type":"application/json",...(staffToken?{Authorization:"Bearer "+staffToken}:{}),...(options.headers||{})}});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Request failed.");return data}
+async function signIn(e){e.preventDefault();el("loginError").style.display="none";try{const result=await api("/api/staff/login",{method:"POST",body:JSON.stringify({email:el("email").value.trim(),password:el("password").value})});staffToken=result.token;sessionStorage.setItem("snackStaffToken",staffToken);showDashboard()}catch(error){showError(error.message)}}
 function showDashboard(){el("loginPanel").classList.add("hidden");el("dashboard").classList.remove("hidden");el("logout").classList.remove("hidden");loadOrders();if(timer)clearInterval(timer);timer=setInterval(loadOrders,15000)}
-async function signOut(){if(timer)clearInterval(timer);timer=null;adminToken="";sessionStorage.removeItem("snackAdminToken");el("dashboard").classList.add("hidden");el("logout").classList.add("hidden");el("loginPanel").classList.remove("hidden")}
-async function loadOrders(){try{const result=await api("/api/admin/orders");renderOrders(result.orders||[])}catch(error){if(error.message.toLowerCase().includes("session")||error.message.toLowerCase().includes("sign in")){signOut();showError("Your session expired. Please sign in again.");return}el("orders").innerHTML='<div class="empty">Could not load orders: '+esc(error.message)+'</div>'}}
+async function signOut(){if(timer)clearInterval(timer);timer=null;staffToken="";sessionStorage.removeItem("snackStaffToken");el("dashboard").classList.add("hidden");el("logout").classList.add("hidden");el("loginPanel").classList.remove("hidden")}
+async function loadOrders(){try{const result=await api("/api/staff/orders");renderOrders(result.orders||[])}catch(error){if(error.message.toLowerCase().includes("session")||error.message.toLowerCase().includes("sign in")){signOut();showError("Your session expired. Please sign in again.");return}el("orders").innerHTML='<div class="empty">Could not load orders: '+esc(error.message)+'</div>'}}
 function renderOrders(all){el("pendingCount").textContent=all.filter(o=>o.status==="Pending").length;el("activeCount").textContent=all.filter(o=>["Accepted","Preparing"].includes(o.status)).length;el("readyCount").textContent=all.filter(o=>o.status==="Ready").length;el("completedCount").textContent=all.filter(o=>o.status==="Completed").length;const list=currentFilter==="All"?all:all.filter(o=>o.status===currentFilter);el("orders").innerHTML=list.length?list.map(o=>'<article class="order"><div class="orderhead"><div><div class="ref">'+esc(o.order_number)+'</div><div class="date">'+esc(dateLabel(o.created_at))+'</div></div><span class="status '+esc(o.status==="Pending"?"":o.status)+'">'+esc(o.status)+'</span></div><div class="customer">'+esc(o.customer_name)+'</div><div class="phone">☎ '+esc(o.phone)+'</div><div class="items">'+(Array.isArray(o.items)?o.items:[]).map(i=>'<div><span>'+esc(i.item)+' × '+esc(i.quantity)+'</span><b>'+money(i.line_total||Number(i.unit_price||0)*Number(i.quantity||0))+'</b></div>').join("")+'</div><div class="detail"><div><span>Order method</span><b>'+esc(o.fulfillment_method)+'</b></div><div><span>Payment</span><b>'+esc(o.payment_method)+'</b></div><div><span>Location</span><b>'+esc(o.delivery_location||"Pickup")+'</b></div><div><span>Room</span><b>'+esc(o.room_number||"Not applicable")+'</b></div><div><span>Requested time</span><b>'+esc(o.requested_time)+(o.scheduled_time?" · "+esc(o.scheduled_time):"")+'</b></div></div>'+(o.notes?'<div class="notes"><b>Customer note:</b> '+esc(o.notes)+'</div>':"")+'<div class="orderfoot"><div class="total">'+money(o.subtotal)+'</div><select aria-label="Update order status" onchange="updateStatus('+Number(o.id)+',this.value)">'+statuses.map(s=>'<option '+(s===o.status?"selected":"")+'>'+s+'</option>').join("")+'</select></div></article>').join(""):'<div class="empty">No '+(currentFilter==="All"?"orders":currentFilter.toLowerCase()+" orders")+' yet.</div>'}
-async function updateStatus(id,status){try{await api("/api/admin/orders/"+id+"/status",{method:"PATCH",body:JSON.stringify({status})});await loadOrders()}catch(error){alert("Could not update the order: "+error.message);await loadOrders()}}
+async function updateStatus(id,status){try{await api("/api/staff/orders/"+id+"/status",{method:"PATCH",body:JSON.stringify({status})});await loadOrders()}catch(error){alert("Could not update the order: "+error.message);await loadOrders()}}
 el("loginForm").addEventListener("submit",signIn);el("logout").addEventListener("click",signOut);el("refresh").addEventListener("click",loadOrders);
 el("filters").addEventListener("click",e=>{const b=e.target.closest("button[data-status]");if(!b)return;currentFilter=b.dataset.status;document.querySelectorAll(".filter").forEach(x=>x.classList.toggle("active",x===b));loadOrders()});
-if(adminToken)showDashboard();
+if(staffToken)showDashboard();
 </script>
 </body></html>
