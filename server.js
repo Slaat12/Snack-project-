@@ -69,9 +69,22 @@ function adminAuth(req, res, next) {
   if (!token) return res.status(401).json({ error: "Please sign in again." });
   try {
     req.admin = jwt.verify(token, process.env.JWT_SECRET);
+    if (req.admin.role !== "admin") throw new Error("Admin access required");
     next();
   } catch {
-    return res.status(401).json({ error: "Your session has expired. Please sign in again." });
+    return res.status(401).json({ error: "Your admin session has expired. Please sign in again." });
+  }
+}
+function staffAuth(req, res, next) {
+  const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  if (!token) return res.status(401).json({ error: "Please sign in again." });
+  try {
+    const payload = jwt.verify(token, process.env.JWT_SECRET);
+    if (payload.role !== "staff" || !payload.staffId) throw new Error("Staff access required");
+    req.staff = payload;
+    next();
+  } catch {
+    return res.status(401).json({ error: "Your staff session has expired. Please sign in again." });
   }
 }
 
@@ -300,6 +313,144 @@ app.patch("/api/admin/orders/:id/status", adminAuth, async (req, res) => {
   }
 });
 
+
+const staffLoginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false });
+
+app.post("/api/staff/login", staffLoginLimiter, async (req, res) => {
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const password = String(req.body?.password || "");
+  if (!email || !password) return res.status(400).json({ error: "Enter your work email and password." });
+  try {
+    const result = await pool.query("SELECT id, full_name, email, password_hash FROM staff_users WHERE LOWER(email)=$1 AND active=TRUE LIMIT 1", [email]);
+    if (!result.rowCount || !(await require("bcryptjs").compare(password, result.rows[0].password_hash))) return res.status(401).json({ error: "Incorrect email or password, or your account is inactive." });
+    const staff = result.rows[0];
+    const token = jwt.sign({ staffId: staff.id, role: "staff", name: staff.full_name, email: staff.email }, process.env.JWT_SECRET, { expiresIn: "8h" });
+    res.set("Cache-Control", "no-store");
+    res.json({ ok: true, token, staff: { id: staff.id, full_name: staff.full_name, email: staff.email } });
+  } catch (error) {
+    console.error("Staff login failed:", error.message);
+    res.status(500).json({ error: "Could not sign you in right now." });
+  }
+});
+
+app.get("/api/staff/me", staffAuth, async (req, res) => {
+  const result = await pool.query("SELECT id, full_name, email FROM staff_users WHERE id=$1 AND active=TRUE", [req.staff.staffId]);
+  if (!result.rowCount) return res.status(401).json({ error: "This staff account is no longer active." });
+  res.json({ staff: result.rows[0] });
+});
+
+app.get("/api/staff/orders", staffAuth, async (_req, res) => {
+  try {
+    const result = await pool.query("SELECT * FROM orders ORDER BY created_at DESC LIMIT 300");
+    res.set("Cache-Control", "no-store");
+    res.json({ orders: result.rows });
+  } catch (error) {
+    console.error("Loading staff orders failed:", error.message);
+    res.status(500).json({ error: "Could not load orders." });
+  }
+});
+
+app.patch("/api/staff/orders/:id/status", staffAuth, async (req, res) => {
+  const status = String(req.body?.status || "");
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1 || !statuses.includes(status)) return res.status(400).json({ error: "Invalid order or status." });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const previous = await client.query("SELECT id,status FROM orders WHERE id=$1 FOR UPDATE", [id]);
+    if (!previous.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Order not found." }); }
+    const oldStatus = previous.rows[0].status;
+    const updated = await client.query("UPDATE orders SET status=$1,updated_at=NOW() WHERE id=$2 RETURNING id,status", [status,id]);
+    if (oldStatus !== status) await client.query("INSERT INTO order_activity (order_id,staff_id,actor_role,action,old_status,new_status) VALUES ($1,$2,'staff','status_changed',$3,$4)", [id,req.staff.staffId,oldStatus,status]);
+    await client.query("COMMIT");
+    res.json({ ok: true, order: updated.rows[0] });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    console.error("Staff order update failed:", error.message);
+    res.status(500).json({ error: "Could not update order status." });
+  } finally { client.release(); }
+});
+
+app.get("/api/admin/staff", adminAuth, async (_req, res) => {
+  try {
+    const result = await pool.query("SELECT id,full_name,email,active,created_at FROM staff_users ORDER BY full_name");
+    res.json({ staff: result.rows });
+  } catch (error) { res.status(500).json({ error: "Could not load staff accounts." }); }
+});
+
+app.post("/api/admin/staff", adminAuth, async (req, res) => {
+  const name = String(req.body?.full_name || "").trim();
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const password = String(req.body?.password || "");
+  if (name.length < 2 || name.length > 100) return res.status(400).json({ error: "Enter the employee's full name." });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 160) return res.status(400).json({ error: "Enter a valid work email." });
+  if (password.length < 10 || password.length > 72) return res.status(400).json({ error: "Use a temporary password with at least 10 characters." });
+  try {
+    const hash = await require("bcryptjs").hash(password, 12);
+    const result = await pool.query("INSERT INTO staff_users (full_name,email,password_hash) VALUES ($1,$2,$3) RETURNING id,full_name,email,active,created_at", [name,email,hash]);
+    res.status(201).json({ ok: true, staff: result.rows[0] });
+  } catch (error) {
+    if (error.code === "23505") return res.status(409).json({ error: "That email already has a staff account." });
+    console.error("Creating staff failed:", error.message);
+    res.status(500).json({ error: "Could not create the staff account." });
+  }
+});
+
+app.patch("/api/admin/staff/:id/active", adminAuth, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1 || typeof req.body?.active !== "boolean") return res.status(400).json({ error: "Invalid staff account update." });
+  try {
+    const result = await pool.query("UPDATE staff_users SET active=$1 WHERE id=$2 RETURNING id,full_name,email,active", [req.body.active,id]);
+    if (!result.rowCount) return res.status(404).json({ error: "Staff account not found." });
+    res.json({ ok: true, staff: result.rows[0] });
+  } catch (error) { res.status(500).json({ error: "Could not update the staff account." }); }
+});
+
+app.get("/api/admin/overview", adminAuth, async (_req, res) => {
+  try {
+    const summary = await pool.query("SELECT COUNT(*)::int AS total_orders, COUNT(*) FILTER (WHERE status='Pending')::int AS pending, COUNT(*) FILTER (WHERE status='Completed')::int AS completed, COUNT(*) FILTER (WHERE status='Cancelled')::int AS cancelled, COALESCE(SUM(subtotal) FILTER (WHERE status='Completed'),0)::numeric(12,2) AS today_sales FROM orders WHERE created_at::date=CURRENT_DATE");
+    const daily = await pool.query("SELECT created_at::date AS day,COUNT(*)::int AS orders,COUNT(*) FILTER (WHERE status='Completed')::int AS completed,COUNT(*) FILTER (WHERE status='Cancelled')::int AS cancelled,COALESCE(SUM(subtotal) FILTER (WHERE status='Completed'),0)::numeric(12,2) AS sales FROM orders WHERE created_at >= CURRENT_DATE - INTERVAL '6 days' GROUP BY created_at::date ORDER BY day DESC");
+    const staff = await pool.query("SELECT s.id,s.full_name,s.email,s.active,COUNT(DISTINCT a.order_id) FILTER (WHERE a.new_status='Completed')::int AS completed_orders,COUNT(DISTINCT a.order_id) FILTER (WHERE a.new_status='Cancelled')::int AS cancelled_orders,COUNT(a.id)::int AS actions FROM staff_users s LEFT JOIN order_activity a ON a.staff_id=s.id AND a.created_at::date=CURRENT_DATE GROUP BY s.id ORDER BY completed_orders DESC,s.full_name");
+    const activity = await pool.query("SELECT a.id,a.order_id,o.order_number,s.full_name AS staff_name,a.actor_role,a.action,a.old_status,a.new_status,a.created_at FROM order_activity a LEFT JOIN orders o ON o.id=a.order_id LEFT JOIN staff_users s ON s.id=a.staff_id ORDER BY a.created_at DESC LIMIT 100");
+    res.set("Cache-Control", "no-store");
+    res.json({ summary: summary.rows[0], daily: daily.rows, staff: staff.rows, activity: activity.rows });
+  } catch (error) {
+    console.error("Admin overview failed:", error.message);
+    res.status(500).json({ error: "Could not load the business overview." });
+  }
+});
+
+app.get("/api/admin/orders", adminAuth, async (_req, res) => {
+  try {
+    const result = await pool.query("SELECT o.*, (SELECT s.full_name FROM order_activity a JOIN staff_users s ON s.id=a.staff_id WHERE a.order_id=o.id AND a.new_status=o.status ORDER BY a.created_at DESC LIMIT 1) AS last_handled_by FROM orders o ORDER BY o.created_at DESC LIMIT 500");
+    res.json({ orders: result.rows });
+  } catch (error) {
+    console.error("Loading orders failed:", error.message);
+    res.status(500).json({ error: "Could not load orders." });
+  }
+});
+
+app.patch("/api/admin/orders/:id/status", adminAuth, async (req, res) => {
+  const status = String(req.body?.status || "");
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1 || !statuses.includes(status)) return res.status(400).json({ error: "Invalid order or status." });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const previous = await client.query("SELECT id,status FROM orders WHERE id=$1 FOR UPDATE", [id]);
+    if (!previous.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Order not found." }); }
+    const oldStatus = previous.rows[0].status;
+    const updated = await client.query("UPDATE orders SET status=$1,updated_at=NOW() WHERE id=$2 RETURNING id,status", [status,id]);
+    if (oldStatus !== status) await client.query("INSERT INTO order_activity (order_id,actor_role,action,old_status,new_status) VALUES ($1,'admin','status_changed',$2,$3)", [id,oldStatus,status]);
+    await client.query("COMMIT");
+    res.json({ ok: true, order: updated.rows[0] });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    console.error("Admin order update failed:", error.message);
+    res.status(500).json({ error: "Could not update order status." });
+  } finally { client.release(); }
+});
+
 app.get("/", (_req, res) => res.sendFile(path.join(__dirname, "account.html")));
 app.get("/index.html", (_req, res) => res.sendFile(path.join(__dirname, "account.html")));
 app.use(express.static(path.join(__dirname), { index: false }));
@@ -307,6 +458,26 @@ app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "index.html")));
 
 async function ensureCustomerSchema() {
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS staff_users (
+      id BIGSERIAL PRIMARY KEY,
+      full_name VARCHAR(100) NOT NULL,
+      email VARCHAR(160) NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS order_activity (
+      id BIGSERIAL PRIMARY KEY,
+      order_id BIGINT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+      staff_id BIGINT REFERENCES staff_users(id) ON DELETE SET NULL,
+      actor_role VARCHAR(20) NOT NULL CHECK (actor_role IN ('staff','admin','system')),
+      action VARCHAR(40) NOT NULL,
+      old_status VARCHAR(20),
+      new_status VARCHAR(20),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS order_activity_created_idx ON order_activity(created_at DESC);
+    CREATE INDEX IF NOT EXISTS order_activity_staff_idx ON order_activity(staff_id,created_at DESC);
     CREATE TABLE IF NOT EXISTS customers (
       id BIGSERIAL PRIMARY KEY,
       full_name VARCHAR(100) NOT NULL,
