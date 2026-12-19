@@ -16,11 +16,27 @@
 </section></main>
 <script>
 const form=document.getElementById("trackForm"),button=document.getElementById("trackButton"),errorBox=document.getElementById("error"),orderInput=document.getElementById("orderNumber"),phoneInput=document.getElementById("phone");
+let trackingTimer=null;
 const stages=[["Pending","We have received your order request."],["Accepted","The Snack O’Clock team has accepted your order."],["Preparing","Your snacks are being prepared."],["Ready","Your order is ready for pickup or delivery."],["Completed","Your order has been completed. Enjoy!"]];
 const params=new URLSearchParams(location.search);if(params.get("order"))orderInput.value=params.get("order");
 function showError(message){errorBox.textContent=message;errorBox.style.display="block"}
 function renderOrder(order){document.getElementById("result").style.display="block";document.getElementById("shownRef").textContent=order.order_number;document.getElementById("shownStatus").textContent=order.status;const cancelled=order.status==="Cancelled";document.getElementById("cancelled").style.display=cancelled?"block":"none";const current=stages.findIndex(s=>s[0]===order.status);document.getElementById("timeline").innerHTML=stages.map((s,i)=>{const done=!cancelled&&current>=i,active=!cancelled&&current===i;return '<li class="step '+(done?'done ':'')+(active?'current':'')+'"><span class="dot">'+(done?'✓':i+1)+'</span><div><strong>'+s[0]+'</strong><small>'+s[1]+'</small></div></li>'}).join("");document.getElementById("updated").textContent="Last updated: "+new Date(order.updated_at).toLocaleString()}
-async function checkStatus(){const ref=orderInput.value.trim(),phone=phoneInput.value.trim();if(!ref||!phone){showError("Enter your order reference and phone number.");return}button.disabled=true;button.textContent="Checking…";errorBox.style.display="none";try{const response=await fetch("/api/orders/track?order_number="+encodeURIComponent(ref)+"&phone="+encodeURIComponent(phone),{cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.error||"Unable to check this order.");renderOrder(data.order)}catch(err){document.getElementById("result").style.display="none";showError(err.message||"We couldn't check your order. Please try again.")}finally{button.disabled=false;button.textContent="Check order status →"}}
+async function checkStatus(silent=false){
+ const ref=orderInput.value.trim(),phone=phoneInput.value.trim();
+ if(!ref||!phone){if(!silent)showError("Enter your order reference and phone number.");return}
+ if(!silent){button.disabled=true;button.textContent="Checking…";errorBox.style.display="none"}
+ try{
+  const response=await fetch("/api/orders/track?order_number="+encodeURIComponent(ref)+"&phone="+encodeURIComponent(phone),{cache:"no-store"});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||"Unable to check this order.");
+  renderOrder(data.order);
+  if(!trackingTimer)trackingTimer=setInterval(()=>checkStatus(true),60000);
+ }catch(err){
+  if(!silent){document.getElementById("result").style.display="none";showError(err.message||"We could not check your order. Please try again.")}
+ }finally{
+  if(!silent){button.disabled=false;button.textContent="Check order status →"}
+ }
+}
 form.addEventListener("submit",e=>{e.preventDefault();checkStatus()});
 </script>
 </body></html>
