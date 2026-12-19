@@ -19,9 +19,9 @@ This project uses Neon PostgreSQL through a private Node/Express API. The browse
 
 ## 3. Configure the Render backend
 
-The website now needs to run as a Node web service, not a static site.
+The Node Web Service serves the customer website, the admin page, and the API from one address. This avoids cross-domain configuration: the checkout and order manager call the API on the same service. Keep the old Static Site suspended as a backup while testing; it is not needed for the live ordering flow.
 
-In Render, create or update a **Web Service** connected to `Slaat12/Snack-project-`:
+In Render, use the **Web Service** connected to `Slaat12/Snack-project-`:
 - Runtime: Node
 - Build command: `npm install`
 - Start command: `npm start`
@@ -38,11 +38,17 @@ Add these environment variables in Render:
 
 Save the settings and deploy. Do not add the Neon connection string to GitHub.
 
-## 4. Open the order manager
+## 4. Open the customer website and order manager
 
-After the Node service has deployed successfully, open:
+After the Node service has deployed successfully, use its Render URL for the customer website. The same service hosts the order manager at:
 
 `https://YOUR-RENDER-SERVICE.onrender.com/admin.html`
+
+Check the database connection at:
+
+`https://YOUR-RENDER-SERVICE.onrender.com/api/health`
+
+A successful response is `{"ok":true,"database":"connected"}`.
 
 Sign in with the `ADMIN_EMAIL` and `ADMIN_PASSWORD` values saved in Render.
 
