@@ -191,10 +191,10 @@ app.post("/api/orders", orderLimiter, async (req, res) => {
     const notes = body.notes ? String(body.notes).trim().slice(0, 1000) : null;
     const rawItems = Array.isArray(body.items) ? body.items : [];
     const authHeader = req.headers.authorization || "";
-    if (!/^Bearer\\s+/i.test(authHeader)) return res.status(401).json({ error: "Please sign in or create an account before placing an order." });
+    if (!/^Bearer\s+/i.test(authHeader)) return res.status(401).json({ error: "Please sign in or create an account before placing an order." });
     let customerId;
     try {
-      const customerPayload = jwt.verify(authHeader.replace(/^Bearer\\s+/i, ""), process.env.JWT_SECRET);
+      const customerPayload = jwt.verify(authHeader.replace(/^Bearer\s+/i, ""), process.env.JWT_SECRET);
       if (customerPayload.role !== "customer" || !customerPayload.customerId) throw new Error("Invalid customer token");
       customerId = customerPayload.customerId;
     } catch {
