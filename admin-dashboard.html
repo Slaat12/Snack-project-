@@ -53,7 +53,7 @@ body.desktop-view .top-actions .avatar{display:grid}
 <label for="productDescription">Description</label><input id="productDescription" maxlength="500">
 <div class="formgrid">
 <div><label for="productTag">Product label</label><input id="productTag" maxlength="40" placeholder="e.g. Fan favourite"></div>
-<div><label for="productImage">Product image URL (HTTPS)</label><input id="productImage" type="url" required placeholder="https://..."></div>
+<div><label for="productImage">Upload product photo</label><input id="productImage" type="file" accept="image/jpeg,image/png,image/webp"><div id="productImagePreviewWrap" class="notice">Choose a JPG, PNG or WebP photo, up to 5 MB. A photo is required when adding a new product.</div><img id="productImagePreview" alt="Selected product photo preview" style="display:none;width:110px;height:85px;object-fit:cover;border-radius:9px;margin-top:8px;border:1px solid #eee5d7"></div>
 </div>
 <label><input id="trackInventory" type="checkbox" style="width:auto"> Track stock for this product</label>
 <div class="formgrid">
@@ -83,7 +83,7 @@ function logout(){if(timer)clearInterval(timer);timer=null;token="";sessionStora
 async function load(){try{const d=await api("/api/admin/overview");const s=d.summary||{};$("sales").textContent=money(s.today_sales);$("total").textContent=s.total_orders||0;$("completed").textContent=s.completed||0;$("cancelled").textContent=s.cancelled||0;const pending=d.pending_orders||[];$("pendingOrders").innerHTML=pending.length?pending.map(o=>'<div class="event"><b>'+esc(o.order_number||("Order #"+o.id))+' · '+esc(o.customer_name)+'</b><span>'+esc(date(o.created_at))+' · '+esc(o.fulfillment_method)+' · '+esc(o.payment_method)+'</span><div class="muted">'+(Array.isArray(o.items)?o.items.map(i=>esc(i.item)+" × "+esc(i.quantity)).join(", "):"Order items")+(o.delivery_location?" · "+esc(o.delivery_location):"")+(o.room_number?" · Room "+esc(o.room_number):"")+'</div><b>'+money(o.subtotal)+'</b></div>').join(""):'<div class="empty">No pending orders right now. New orders will appear here.</div>';$("daily").innerHTML=(d.daily||[]).length?d.daily.map(x=>'<div class="day"><span>'+esc(new Date(x.day).toLocaleDateString("en-GH",{weekday:"short",day:"numeric",month:"short"}))+' · '+x.orders+' orders ('+x.completed+' completed, '+x.cancelled+' cancelled)</span><b>'+money(x.sales)+'</b></div>').join(""):'<div class="empty">No orders recorded in the last 7 days.</div>';$("staffRows").innerHTML=(d.staff||[]).length?d.staff.map(x=>'<tr><td><b>'+esc(x.full_name)+'</b><br><span class="muted">'+esc(x.email)+'</span></td><td>'+x.completed_orders+'</td><td>'+x.cancelled_orders+'</td><td>'+x.actions+'</td><td><span class="pill '+(x.active?"active":"inactive")+'">'+(x.active?"Active":"Inactive")+'</span> <button class="btn small" onclick="toggleStaff('+x.id+','+(!x.active)+')">'+(x.active?"Deactivate":"Activate")+'</button></td></tr>').join(""):'<tr><td colspan="5">No employees added yet.</td></tr>';$("activity").innerHTML=(d.activity||[]).length?d.activity.map(x=>{const labels={staff_login:"Employee signed in",admin_login:"Administrator signed in",staff_created:"Employee account created",staff_activated:"Employee account activated",staff_deactivated:"Employee account deactivated",status_changed:"Order status changed"};const reference=x.order_number?"Order "+esc(x.order_number):x.order_id?"Order #"+esc(x.order_id):"Account activity";const detail=x.details&&x.details.email?" · "+esc(x.details.email):"";const transition=x.old_status||x.new_status?esc(x.old_status||"New")+" → "+esc(x.new_status||""):"";return '<div class="event"><b>'+esc(x.staff_name||"Administrator")+' · '+esc(labels[x.action]||String(x.action||"Activity").replace(/_/g," "))+'</b><span>'+reference+' · '+esc(date(x.created_at))+detail+'</span>'+(transition?'<div class="muted">'+transition+'</div>':"")+'</div>'}).join(""):'<div class="empty">No staff activity has been recorded yet.</div>'}catch(e){if(/session|sign in/i.test(e.message)){logout();error("Your admin session expired. Please sign in again.")}else $("activity").innerHTML='<div class="empty">'+esc(e.message)+'</div>'}}
 async function toggleStaff(id,active){if(!confirm(active?"Activate this employee account?":"Deactivate this employee account?"))return;try{await api("/api/admin/staff/"+id+"/active",{method:"PATCH",body:JSON.stringify({active})});await load()}catch(e){alert(e.message)}}
 
-function resetProductForm(){ $("productForm").reset();$("productId").value="";$("productStock").value="0";$("productLow").value="5";$("productMessage").textContent="";$("saveProduct").textContent="Save product"; }
+function resetProductForm(){ $("productForm").reset();$("productId").value="";$("productStock").value="0";$("productLow").value="5";$("productMessage").textContent="";$("saveProduct").textContent="Save product";$("productImagePreview").style.display="none";$("productImagePreview").removeAttribute("src");$("productImagePreviewWrap").textContent="Choose a JPG, PNG or WebP photo, up to 5 MB. A photo is required when adding a new product."; }
 async function loadProducts(){
  try{
   const d=await api("/api/admin/products"),products=d.products||[];
@@ -96,7 +96,7 @@ async function loadProducts(){
 async function editProduct(id){
  try{
   const d=await api("/api/admin/products"),p=(d.products||[]).find(x=>Number(x.id)===Number(id));if(!p)return;
-  $("productId").value=p.id;$("productName").value=p.name;$("productCategory").value=p.category;$("productPrice").value=p.price;$("productUnit").value=p.unit_label||"";$("productDescription").value=p.description||"";$("productTag").value=p.tag||"";$("productImage").value=p.image_url;$("trackInventory").checked=!!p.track_inventory;$("productStock").value=p.stock_quantity??0;$("productLow").value=p.low_stock_threshold??5;$("saveProduct").textContent="Update product";$("productMessage").textContent="Editing "+p.name;
+  $("productId").value=p.id;$("productName").value=p.name;$("productCategory").value=p.category;$("productPrice").value=p.price;$("productUnit").value=p.unit_label||"";$("productDescription").value=p.description||"";$("productTag").value=p.tag||"";$("productImage").value="";$("productImagePreview").src=p.image_url;$("productImagePreview").style.display="block";$("productImagePreviewWrap").textContent="Current photo. Choose another file only if you want to replace it.";$("trackInventory").checked=!!p.track_inventory;$("productStock").value=p.stock_quantity??0;$("productLow").value=p.low_stock_threshold??5;$("saveProduct").textContent="Update product";$("productMessage").textContent="Editing "+p.name;
   $("productForm").scrollIntoView({behavior:"smooth",block:"start"});
  }catch(e){$("productMessage").textContent=e.message;}
 }
@@ -106,11 +106,24 @@ async function toggleProduct(id,active){
  catch(e){alert(e.message);}
 }
 $("loginForm").addEventListener("submit",login);$("logout").addEventListener("click",logout);
+$("productImage").addEventListener("change",()=>{
+ const file=$("productImage").files[0];if(!file)return;
+ if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>5*1024*1024){$("productImage").value="";$("productMessage").textContent="Choose a JPG, PNG or WebP photo no larger than 5 MB.";return;}
+ const reader=new FileReader();reader.onload=()=>{$("productImagePreview").src=reader.result;$("productImagePreview").style.display="block";$("productImagePreviewWrap").textContent=file.name;};reader.readAsDataURL(file);
+});
 $("productForm").addEventListener("submit",async e=>{
  e.preventDefault();$("productMessage").textContent="Saving...";
- const id=$("productId").value,payload={name:$("productName").value.trim(),category:$("productCategory").value,price:Number($("productPrice").value),unit_label:$("productUnit").value.trim(),description:$("productDescription").value.trim(),tag:$("productTag").value.trim(),image_url:$("productImage").value.trim(),track_inventory:$("trackInventory").checked,stock_quantity:Number($("productStock").value),low_stock_threshold:Number($("productLow").value),active:true};
- try{await api(id?"/api/admin/products/"+id:"/api/admin/products",{method:id?"PATCH":"POST",body:JSON.stringify(payload)});$("productMessage").textContent=id?"Product updated.":"Product added to the customer menu.";resetProductForm();await loadProducts();}
- catch(err){$("productMessage").textContent=err.message;}
+ const id=$("productId").value,file=$("productImage").files[0];
+ const payload={name:$("productName").value.trim(),category:$("productCategory").value,price:Number($("productPrice").value),unit_label:$("productUnit").value.trim(),description:$("productDescription").value.trim(),tag:$("productTag").value.trim(),track_inventory:$("trackInventory").checked,stock_quantity:Number($("productStock").value),low_stock_threshold:Number($("productLow").value),active:true};
+ try{
+  if(file){
+   if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>5*1024*1024)throw Error("Choose a JPG, PNG or WebP photo no larger than 5 MB.");
+   const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error("Could not read the selected photo."));reader.readAsDataURL(file);});
+   payload.image_data=String(dataUrl).split(",")[1];payload.image_mime=file.type;
+  }else if(!id){throw Error("Please upload a photo for this product.");}
+  await api(id?"/api/admin/products/"+id:"/api/admin/products",{method:id?"PATCH":"POST",body:JSON.stringify(payload)});
+  $("productMessage").textContent=id?"Product updated.":"Product added to the customer menu.";resetProductForm();await loadProducts();
+ }catch(err){$("productMessage").textContent=err.message;}
 });
 $("resetProduct").addEventListener("click",resetProductForm);
 $("refresh").addEventListener("click",load);
