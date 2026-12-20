@@ -8,7 +8,7 @@ const path = require("path");
 const app = express();
 app.set("trust proxy", 1);
 app.use(helmet({ contentSecurityPolicy: false }));
-app.use(express.json({ limit: "30kb" }));
+app.use(express.json({ limit: "7mb" }));
 
 const requiredEnv = ["DATABASE_URL", "ADMIN_EMAIL", "ADMIN_PASSWORD", "JWT_SECRET"];
 const missingEnv = requiredEnv.filter((key) => !process.env[key]);
@@ -189,7 +189,7 @@ app.get("/api/customers/orders", customerAuth, async (req, res) => {
 
 app.get("/api/menu", async (_req,res) => {
   try {
-    const r=await pool.query("SELECT id,name,category,description,price,unit_label,tag,image_url,CASE WHEN track_inventory AND stock_quantity<=0 THEN FALSE ELSE TRUE END AS available FROM menu_products WHERE active=TRUE ORDER BY sort_order,id");
+    const r=await pool.query("SELECT id,name,category,description,price,unit_label,tag,CASE WHEN image_data IS NOT NULL THEN '/api/menu-images/'||id ELSE image_url END AS image_url,CASE WHEN track_inventory AND stock_quantity<=0 THEN FALSE ELSE TRUE END AS available FROM menu_products WHERE active=TRUE ORDER BY sort_order,id");
     res.set("Cache-Control","no-store");res.json({products:r.rows});
   } catch(error) { console.error("Menu load failed:",error.message);res.status(500).json({error:"Could not load the menu."}); }
 });
@@ -425,21 +425,54 @@ app.patch("/api/admin/staff/:id/active", adminAuth, async (req, res) => {
 });
 
 
-app.get("/api/admin/products",adminAuth,async (_req,res)=>{
-  try{const r=await pool.query("SELECT * FROM menu_products ORDER BY sort_order,id");res.json({products:r.rows});}
+app.get("/api/menu-images/:id",async(req,res)=>{
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<1)return res.sendStatus(404);
+  try{
+    const r=await pool.query("SELECT image_data,image_mime,image_url FROM menu_products WHERE id=$1",[id]);
+    if(!r.rowCount)return res.sendStatus(404);
+    if(!r.rows[0].image_data){if(r.rows[0].image_url&&/^https:\/\//i.test(r.rows[0].image_url))return res.redirect(r.rows[0].image_url);return res.sendStatus(404);}
+    res.set("Content-Type",r.rows[0].image_mime||"image/jpeg");
+    res.set("Cache-Control","public, max-age=86400");
+    res.send(r.rows[0].image_data);
+  }catch(error){console.error("Product image load failed:",error.message);res.sendStatus(500);}
+});
+app.get("/api/admin/products",adminAuth,async(_req,res)=>{
+  try{const r=await pool.query("SELECT id,name,category,description,price,unit_label,tag,CASE WHEN image_data IS NOT NULL THEN '/api/menu-images/'||id ELSE image_url END AS image_url,active,track_inventory,stock_quantity,low_stock_threshold,sort_order,created_at,updated_at FROM menu_products ORDER BY sort_order,id");res.json({products:r.rows});}
   catch(error){res.status(500).json({error:"Could not load products."});}
 });
-app.post("/api/admin/products",adminAuth,async (req,res)=>{
-  const b=req.body||{},name=String(b.name||"").trim(),category=String(b.category||""),description=String(b.description||""),unit=String(b.unit_label||""),tag=String(b.tag||""),image=String(b.image_url||""),price=Number(b.price),track=b.track_inventory===true,stock=Number(b.stock_quantity),low=Number(b.low_stock_threshold??5);
-  if(name.length<2||name.length>100||!["Small chops","Drinks","Combos"].includes(category)||!Number.isFinite(price)||price<=0||price>100000||description.length>500||unit.length>40||tag.length>40||!/^https:\/\//i.test(image)||(track&&(!Number.isInteger(stock)||stock<0||stock>100000||!Number.isInteger(low)||low<0||low>100000)))return res.status(400).json({error:"Check the product details, price, image URL and stock values."});
-  try{const r=await pool.query("INSERT INTO menu_products(name,category,description,price,unit_label,tag,image_url,track_inventory,stock_quantity,low_stock_threshold) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *",[name,category,description,price,unit,tag,image,track,track?stock:null,low]);await recordStaffActivity("admin","product_created",req.admin.email||"Administrator",null,{product_id:r.rows[0].id,name});res.status(201).json({product:r.rows[0]});}
-  catch(error){console.error("Product create failed:",error.message);res.status(500).json({error:"Could not create product."});}
+function readProductPhoto(body){
+  const encoded=String(body.image_data||"");
+  const mime=String(body.image_mime||"");
+  if(!encoded)return {buffer:null,mime:null,error:null};
+  if(!["image/jpeg","image/png","image/webp"].includes(mime))return {error:"Choose a JPG, PNG or WebP photo."};
+  if(!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return {error:"The selected photo could not be read. Please choose it again."};
+  const buffer=Buffer.from(encoded,"base64");
+  if(!buffer.length||buffer.length>5*1024*1024)return {error:"Photo must be 5 MB or smaller."};
+  return {buffer,mime,error:null};
+}
+app.post("/api/admin/products",adminAuth,async(req,res)=>{
+  const b=req.body||{},photo=readProductPhoto(b),name=String(b.name||"").trim(),category=String(b.category||""),description=String(b.description||""),unit=String(b.unit_label||""),tag=String(b.tag||""),price=Number(b.price),track=b.track_inventory===true,stock=Number(b.stock_quantity),low=Number(b.low_stock_threshold??5);
+  if(photo.error)return res.status(400).json({error:photo.error});
+  if(name.length<2||name.length>100||!["Small chops","Drinks","Combos"].includes(category)||!Number.isFinite(price)||price<=0||price>100000||description.length>500||unit.length>40||tag.length>40||!photo.buffer||(track&&(!Number.isInteger(stock)||stock<0||stock>100000||!Number.isInteger(low)||low<0||low>100000)))return res.status(400).json({error:"Enter the product details and upload a product photo (maximum 5 MB)."});
+  try{
+    const r=await pool.query("INSERT INTO menu_products(name,category,description,price,unit_label,tag,image_url,image_data,image_mime,track_inventory,stock_quantity,low_stock_threshold) VALUES($1,$2,$3,$4,$5,$6,'',$7,$8,$9,$10,$11) RETURNING id,name,category,description,price,unit_label,tag,active,track_inventory,stock_quantity,low_stock_threshold",[name,category,description,price,unit,tag,photo.buffer,photo.mime,track,track?stock:null,low]);
+    const p=r.rows[0];p.image_url="/api/menu-images/"+p.id;
+    await recordStaffActivity("admin","product_created",req.admin.email||"Administrator",null,{product_id:p.id,name});
+    res.status(201).json({product:p});
+  }catch(error){console.error("Product create failed:",error.message);res.status(500).json({error:"Could not create product."});}
 });
-app.patch("/api/admin/products/:id",adminAuth,async (req,res)=>{
-  const id=Number(req.params.id),b=req.body||{},name=String(b.name||"").trim(),category=String(b.category||""),description=String(b.description||""),unit=String(b.unit_label||""),tag=String(b.tag||""),image=String(b.image_url||""),price=Number(b.price),track=b.track_inventory===true,stock=Number(b.stock_quantity),low=Number(b.low_stock_threshold??5);
-  if(!Number.isSafeInteger(id)||id<1||name.length<2||name.length>100||!["Small chops","Drinks","Combos"].includes(category)||!Number.isFinite(price)||price<=0||price>100000||description.length>500||unit.length>40||tag.length>40||!/^https:\/\//i.test(image)||(track&&(!Number.isInteger(stock)||stock<0||stock>100000||!Number.isInteger(low)||low<0||low>100000)))return res.status(400).json({error:"Check the product details, price, image URL and stock values."});
-  try{const r=await pool.query("UPDATE menu_products SET name=$1,category=$2,description=$3,price=$4,unit_label=$5,tag=$6,image_url=$7,active=$8,track_inventory=$9,stock_quantity=$10,low_stock_threshold=$11,updated_at=NOW() WHERE id=$12 RETURNING *",[name,category,description,price,unit,tag,image,b.active!==false,track,track?stock:null,low,id]);if(!r.rowCount)return res.status(404).json({error:"Product not found."});await recordStaffActivity("admin","product_updated",req.admin.email||"Administrator",null,{product_id:id,name,active:r.rows[0].active,stock_quantity:r.rows[0].stock_quantity});res.json({product:r.rows[0]});}
-  catch(error){console.error("Product update failed:",error.message);res.status(500).json({error:"Could not update product."});}
+app.patch("/api/admin/products/:id",adminAuth,async(req,res)=>{
+  const id=Number(req.params.id),b=req.body||{},photo=readProductPhoto(b),name=String(b.name||"").trim(),category=String(b.category||""),description=String(b.description||""),unit=String(b.unit_label||""),tag=String(b.tag||""),price=Number(b.price),track=b.track_inventory===true,stock=Number(b.stock_quantity),low=Number(b.low_stock_threshold??5);
+  if(photo.error)return res.status(400).json({error:photo.error});
+  if(!Number.isSafeInteger(id)||id<1||name.length<2||name.length>100||!["Small chops","Drinks","Combos"].includes(category)||!Number.isFinite(price)||price<=0||price>100000||description.length>500||unit.length>40||tag.length>40||(track&&(!Number.isInteger(stock)||stock<0||stock>100000||!Number.isInteger(low)||low<0||low>100000)))return res.status(400).json({error:"Check the product details, price and stock values."});
+  try{
+    const r=await pool.query("UPDATE menu_products SET name=$1,category=$2,description=$3,price=$4,unit_label=$5,tag=$6,image_url=CASE WHEN $7::bytea IS NOT NULL THEN '' ELSE image_url END,image_data=COALESCE($7::bytea,image_data),image_mime=COALESCE($8,image_mime),active=$9,track_inventory=$10,stock_quantity=$11,low_stock_threshold=$12,updated_at=NOW() WHERE id=$13 RETURNING id,name,category,description,price,unit_label,tag,active,track_inventory,stock_quantity,low_stock_threshold,image_data IS NOT NULL AS has_photo,image_url",[name,category,description,price,unit,tag,photo.buffer,photo.mime,b.active!==false,track,track?stock:null,low,id]);
+    if(!r.rowCount)return res.status(404).json({error:"Product not found."});
+    const p=r.rows[0];if(p.has_photo)p.image_url="/api/menu-images/"+p.id;delete p.has_photo;
+    await recordStaffActivity("admin","product_updated",req.admin.email||"Administrator",null,{product_id:id,name,active:p.active,stock_quantity:p.stock_quantity});
+    res.json({product:p});
+  }catch(error){console.error("Product update failed:",error.message);res.status(500).json({error:"Could not update product."});}
 });
 
 app.get("/api/admin/overview", adminAuth, async (_req, res) => {
@@ -544,6 +577,8 @@ async function ensureCustomerSchema() {
       unit_label VARCHAR(40) NOT NULL DEFAULT '',
       tag VARCHAR(40) NOT NULL DEFAULT '',
       image_url TEXT NOT NULL,
+      image_data BYTEA,
+      image_mime VARCHAR(50),
       active BOOLEAN NOT NULL DEFAULT TRUE,
       track_inventory BOOLEAN NOT NULL DEFAULT FALSE,
       stock_quantity INTEGER,
@@ -552,6 +587,8 @@ async function ensureCustomerSchema() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE menu_products ADD COLUMN IF NOT EXISTS image_data BYTEA;
+    ALTER TABLE menu_products ADD COLUMN IF NOT EXISTS image_mime VARCHAR(50);
     INSERT INTO menu_products(id,name,category,description,price,unit_label,tag,image_url,sort_order) VALUES
     (1,'Golden Samosas','Small chops','Crispy pastry parcels with a tasty savoury filling.',25,'4 pieces','Fan favourite','https://images.unsplash.com/photo-1601050690117-94f5f6fa8bd7?auto=format&fit=crop&w=700&q=80',1),
     (2,'Spring Rolls','Small chops','Golden, crunchy rolls packed with flavour.',25,'4 pieces','Crispy','https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=700&q=80',2),
