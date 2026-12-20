@@ -87,6 +87,11 @@ function staffAuth(req, res, next) {
     return res.status(401).json({ error: "Your staff session has expired. Please sign in again." });
   }
 }
+async function recordStaffActivity(actorRole, action, actorLabel, staffId = null, details = {}) {
+  try {
+    await pool.query("INSERT INTO staff_activity (actor_role,actor_label,staff_id,action,details) VALUES ($1,$2,$3,$4,$5::jsonb)", [actorRole,actorLabel,staffId,action,JSON.stringify(details||{})]);
+  } catch (error) { console.error("Recording staff activity failed:",error.message); }
+}
 
 app.get("/api/health", async (_req, res) => {
   try {
@@ -271,7 +276,7 @@ app.get("/api/orders/track", trackingLimiter, async (req, res) => {
   }
 });
 
-app.post("/api/admin/login", loginLimiter, (req, res) => {
+app.post("/api/admin/login", loginLimiter, async (req, res) => {
   const email = String(req.body?.email || "").trim().toLowerCase();
   const password = String(req.body?.password || "");
   if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD || !process.env.JWT_SECRET) {
@@ -281,6 +286,8 @@ app.post("/api/admin/login", loginLimiter, (req, res) => {
     return res.status(401).json({ error: "Incorrect email or password." });
   }
   const token = jwt.sign({ email, role: "admin" }, process.env.JWT_SECRET, { expiresIn: "8h" });
+  await recordStaffActivity("admin","admin_login",email,null,{email});
+  res.set("Cache-Control","no-store");
   res.json({ token, email });
 });
 
@@ -327,6 +334,7 @@ app.post("/api/staff/login", staffLoginLimiter, async (req, res) => {
     if (!result.rowCount || !(await require("bcryptjs").compare(password, result.rows[0].password_hash))) return res.status(401).json({ error: "Incorrect email or password, or your account is inactive." });
     const staff = result.rows[0];
     const token = jwt.sign({ staffId: staff.id, role: "staff", name: staff.full_name, email: staff.email }, process.env.JWT_SECRET, { expiresIn: "8h" });
+    await recordStaffActivity("staff","staff_login",staff.full_name,staff.id,{email:staff.email});
     res.set("Cache-Control", "no-store");
     res.json({ ok: true, token, staff: { id: staff.id, full_name: staff.full_name, email: staff.email } });
   } catch (error) {
@@ -390,6 +398,7 @@ app.post("/api/admin/staff", adminAuth, async (req, res) => {
   try {
     const hash = await require("bcryptjs").hash(password, 12);
     const result = await pool.query("INSERT INTO staff_users (full_name,email,password_hash) VALUES ($1,$2,$3) RETURNING id,full_name,email,active,created_at", [name,email,hash]);
+    await recordStaffActivity("admin","staff_created",req.admin.email||"Administrator",null,{staff_id:result.rows[0].id,staff_name:name,email});
     res.status(201).json({ ok: true, staff: result.rows[0] });
   } catch (error) {
     if (error.code === "23505") return res.status(409).json({ error: "That email already has a staff account." });
@@ -404,6 +413,7 @@ app.patch("/api/admin/staff/:id/active", adminAuth, async (req, res) => {
   try {
     const result = await pool.query("UPDATE staff_users SET active=$1 WHERE id=$2 RETURNING id,full_name,email,active", [req.body.active,id]);
     if (!result.rowCount) return res.status(404).json({ error: "Staff account not found." });
+    await recordStaffActivity("admin",req.body.active?"staff_activated":"staff_deactivated",req.admin.email||"Administrator",null,{staff_id:id,staff_name:result.rows[0].full_name,email:result.rows[0].email});
     res.json({ ok: true, staff: result.rows[0] });
   } catch (error) { res.status(500).json({ error: "Could not update the staff account." }); }
 });
@@ -413,7 +423,15 @@ app.get("/api/admin/overview", adminAuth, async (_req, res) => {
     const summary = await pool.query("SELECT COUNT(*)::int AS total_orders, COUNT(*) FILTER (WHERE status='Pending')::int AS pending, COUNT(*) FILTER (WHERE status='Completed')::int AS completed, COUNT(*) FILTER (WHERE status='Cancelled')::int AS cancelled, COALESCE(SUM(subtotal) FILTER (WHERE status='Completed'),0)::numeric(12,2) AS today_sales FROM orders WHERE created_at::date=CURRENT_DATE");
     const daily = await pool.query("SELECT created_at::date AS day,COUNT(*)::int AS orders,COUNT(*) FILTER (WHERE status='Completed')::int AS completed,COUNT(*) FILTER (WHERE status='Cancelled')::int AS cancelled,COALESCE(SUM(subtotal) FILTER (WHERE status='Completed'),0)::numeric(12,2) AS sales FROM orders WHERE created_at >= CURRENT_DATE - INTERVAL '6 days' GROUP BY created_at::date ORDER BY day DESC");
     const staff = await pool.query("SELECT s.id,s.full_name,s.email,s.active,COUNT(DISTINCT a.order_id) FILTER (WHERE a.new_status='Completed')::int AS completed_orders,COUNT(DISTINCT a.order_id) FILTER (WHERE a.new_status='Cancelled')::int AS cancelled_orders,COUNT(a.id)::int AS actions FROM staff_users s LEFT JOIN order_activity a ON a.staff_id=s.id AND a.created_at::date=CURRENT_DATE GROUP BY s.id ORDER BY completed_orders DESC,s.full_name");
-    const activity = await pool.query("SELECT a.id,a.order_id,o.order_number,s.full_name AS staff_name,a.actor_role,a.action,a.old_status,a.new_status,a.created_at FROM order_activity a LEFT JOIN orders o ON o.id=a.order_id LEFT JOIN staff_users s ON s.id=a.staff_id ORDER BY a.created_at DESC LIMIT 100");
+    const activity = await pool.query(`
+      SELECT * FROM (
+        SELECT a.id,a.order_id,o.order_number::text AS order_number,COALESCE(s.full_name,'Administrator')::text AS staff_name,a.actor_role,a.action,a.old_status::text AS old_status,a.new_status::text AS new_status,a.created_at,NULL::jsonb AS details
+        FROM order_activity a LEFT JOIN orders o ON o.id=a.order_id LEFT JOIN staff_users s ON s.id=a.staff_id
+        UNION ALL
+        SELECT sa.id,NULL::bigint AS order_id,NULL::text AS order_number,sa.actor_label::text AS staff_name,sa.actor_role,sa.action,NULL::text AS old_status,NULL::text AS new_status,sa.created_at,sa.details
+        FROM staff_activity sa
+      ) combined_activity ORDER BY created_at DESC LIMIT 100
+    `);
     const pendingOrders = await pool.query("SELECT id,order_number,customer_name,phone,items,fulfillment_method,delivery_location,room_number,payment_method,requested_time,scheduled_time,subtotal,created_at FROM orders WHERE status='Pending' ORDER BY created_at ASC LIMIT 50");
     res.set("Cache-Control", "no-store");
     res.json({ summary: summary.rows[0], daily: daily.rows, staff: staff.rows, activity: activity.rows, pending_orders: pendingOrders.rows });
@@ -481,6 +499,17 @@ async function ensureCustomerSchema() {
     );
     CREATE INDEX IF NOT EXISTS order_activity_created_idx ON order_activity(created_at DESC);
     CREATE INDEX IF NOT EXISTS order_activity_staff_idx ON order_activity(staff_id,created_at DESC);
+    CREATE TABLE IF NOT EXISTS staff_activity (
+      id BIGSERIAL PRIMARY KEY,
+      actor_role VARCHAR(20) NOT NULL CHECK (actor_role IN ('staff','admin','system')),
+      actor_label VARCHAR(160) NOT NULL,
+      staff_id BIGINT REFERENCES staff_users(id) ON DELETE SET NULL,
+      action VARCHAR(50) NOT NULL,
+      details JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS staff_activity_created_idx ON staff_activity(created_at DESC);
+    CREATE INDEX IF NOT EXISTS staff_activity_staff_idx ON staff_activity(staff_id,created_at DESC);
     CREATE TABLE IF NOT EXISTS customers (
       id BIGSERIAL PRIMARY KEY,
       full_name VARCHAR(100) NOT NULL,
