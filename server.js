@@ -228,17 +228,24 @@ app.post("/api/orders", orderLimiter, async (req, res) => {
 
     const ids=[...new Set(rawItems.map(item=>Number(item.id)))];
     if(ids.length!==rawItems.length)return res.status(400).json({error:"Your basket contains duplicate products."});
-    const products=await pool.query("SELECT id,name,price,active FROM menu_products WHERE id=ANY($1::bigint[])",[ids]);
-    const byId=new Map(products.rows.map(p=>[Number(p.id),p]));
-    const cleanItems=[];let total=0;
-    for(const item of rawItems){
-      const id=Number(item.id),quantity=Number(item.quantity),product=byId.get(id);
-      if(!product||!product.active||!Number.isInteger(quantity)||quantity<1||quantity>30)return res.status(400).json({error:"One or more items are unavailable or invalid."});
-      const price=Number(product.price);cleanItems.push({product_id:id,item:product.name,quantity,unit_price:price,line_total:price*quantity});total+=price*quantity;
-    }
-    const orderNumber=makeOrderNumber();
-    const result=await pool.query("INSERT INTO orders (order_number,customer_name,phone,fulfillment_method,delivery_location,room_number,payment_method,requested_time,scheduled_time,notes,subtotal,items,customer_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING order_number",[orderNumber,name,phone,method,method==="Delivery"?location:null,method==="Delivery"?room:null,payment,requestedTime,scheduledTime,notes,total,JSON.stringify(cleanItems),customerId]);
-    res.status(201).json({ok:true,order_number:result.rows[0].order_number,subtotal:total});
+    const client=await pool.connect();
+    try{
+      await client.query("BEGIN");
+      const products=await client.query("SELECT id,name,price,active,track_inventory,stock_quantity FROM menu_products WHERE id=ANY($1::bigint[]) FOR UPDATE",[ids]);
+      const byId=new Map(products.rows.map(p=>[Number(p.id),p]));
+      const cleanItems=[];let total=0;
+      for(const item of rawItems){
+        const id=Number(item.id),quantity=Number(item.quantity),product=byId.get(id);
+        if(!product||!product.active||!Number.isInteger(quantity)||quantity<1||quantity>30){await client.query("ROLLBACK");return res.status(400).json({error:"One or more items are unavailable or invalid."});}
+        if(product.track_inventory&&Number(product.stock_quantity)<quantity){await client.query("ROLLBACK");return res.status(409).json({error:product.name+" is out of stock or does not have enough stock."});}
+        const price=Number(product.price);cleanItems.push({product_id:id,item:product.name,quantity,unit_price:price,line_total:price*quantity});total+=price*quantity;
+        if(product.track_inventory)await client.query("UPDATE menu_products SET stock_quantity=stock_quantity-$1,updated_at=NOW() WHERE id=$2",[quantity,id]);
+      }
+      const orderNumber=makeOrderNumber();
+      const result=await client.query("INSERT INTO orders (order_number,customer_name,phone,fulfillment_method,delivery_location,room_number,payment_method,requested_time,scheduled_time,notes,subtotal,items,customer_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING order_number",[orderNumber,name,phone,method,method==="Delivery"?location:null,method==="Delivery"?room:null,payment,requestedTime,scheduledTime,notes,total,JSON.stringify(cleanItems),customerId]);
+      await client.query("COMMIT");
+      res.status(201).json({ok:true,order_number:result.rows[0].order_number,subtotal:total});
+    }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
   } catch (error) {
     console.error("Order submission failed:", error.message);
     res.status(500).json({ error: "We could not submit your order right now. Please try again." });
@@ -300,6 +307,12 @@ app.patch("/api/admin/orders/:id/status", adminAuth, async (req, res) => {
     const oldStatus = previous.rows[0].status;
     const updated = await client.query("UPDATE orders SET status=$1,updated_at=NOW() WHERE id=$2 RETURNING id,status", [status,id]);
     if (oldStatus !== status) await client.query("INSERT INTO order_activity (order_id,actor_role,action,old_status,new_status) VALUES ($1,'admin','status_changed',$2,$3)", [id,oldStatus,status]);
+    if(oldStatus!=="Cancelled"&&status==="Cancelled"){
+      const orderItems=await client.query("SELECT items FROM orders WHERE id=$1",[id]);
+      for(const item of (orderItems.rows[0]?.items||[])){
+        if(item.product_id)await client.query("UPDATE menu_products SET stock_quantity=stock_quantity+$1,updated_at=NOW() WHERE id=$2 AND track_inventory=TRUE",[Number(item.quantity)||0,Number(item.product_id)]);
+      }
+    }
     await client.query("COMMIT");
     res.json({ ok: true, order: updated.rows[0] });
   } catch (error) {
@@ -359,6 +372,12 @@ app.patch("/api/staff/orders/:id/status", staffAuth, async (req, res) => {
     const oldStatus = previous.rows[0].status;
     const updated = await client.query("UPDATE orders SET status=$1,updated_at=NOW() WHERE id=$2 RETURNING id,status", [status,id]);
     if (oldStatus !== status) await client.query("INSERT INTO order_activity (order_id,staff_id,actor_role,action,old_status,new_status) VALUES ($1,$2,'staff','status_changed',$3,$4)", [id,req.staff.staffId,oldStatus,status]);
+    if(oldStatus!=="Cancelled"&&status==="Cancelled"){
+      const orderItems=await client.query("SELECT items FROM orders WHERE id=$1",[id]);
+      for(const item of (orderItems.rows[0]?.items||[])){
+        if(item.product_id)await client.query("UPDATE menu_products SET stock_quantity=stock_quantity+$1,updated_at=NOW() WHERE id=$2 AND track_inventory=TRUE",[Number(item.quantity)||0,Number(item.product_id)]);
+      }
+    }
     await client.query("COMMIT");
     res.json({ ok: true, order: updated.rows[0] });
   } catch (error) {
