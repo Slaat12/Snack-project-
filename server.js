@@ -26,16 +26,7 @@ const pool = new Pool({
   connectionTimeoutMillis: 10000
 });
 
-const menu = {
-  1: { name: "Golden Samosas", price: 25 },
-  2: { name: "Spring Rolls", price: 25 },
-  3: { name: "Chicken Wings", price: 35 },
-  4: { name: "Sobolo", price: 15 },
-  5: { name: "Fresh Juice", price: 18 },
-  6: { name: "Snack Box", price: 55 },
-  7: { name: "Samosa & Sobolo", price: 35 },
-  8: { name: "Party Platter", price: 95 }
-};
+// Product names and prices are stored in menu_products and managed by the admin.
 const statuses = ["Pending", "Accepted", "Preparing", "Ready", "Completed", "Cancelled"];
 
 const orderLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
@@ -195,6 +186,14 @@ app.get("/api/customers/orders", customerAuth, async (req, res) => {
   }
 });
 
+
+app.get("/api/menu", async (_req,res) => {
+  try {
+    const r=await pool.query("SELECT id,name,category,description,price,unit_label,tag,image_url,CASE WHEN track_inventory AND stock_quantity<=0 THEN FALSE ELSE TRUE END AS available FROM menu_products WHERE active=TRUE ORDER BY sort_order,id");
+    res.set("Cache-Control","no-store");res.json({products:r.rows});
+  } catch(error) { console.error("Menu load failed:",error.message);res.status(500).json({error:"Could not load the menu."}); }
+});
+
 app.post("/api/orders", orderLimiter, async (req, res) => {
   try {
     const body = req.body || {};
@@ -227,31 +226,19 @@ app.post("/api/orders", orderLimiter, async (req, res) => {
     if (requestedTime === "Schedule for later" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(scheduledTime || "")) return res.status(400).json({ error: "Choose a valid scheduled time." });
     if (!rawItems.length || rawItems.length > 8) return res.status(400).json({ error: "Your basket is empty or invalid." });
 
-    const cleanItems = [];
-    let total = 0;
-    for (const item of rawItems) {
-      const id = Number(item.id);
-      const quantity = Number(item.quantity);
-      const product = menu[id];
-      if (!product || !Number.isInteger(quantity) || quantity < 1 || quantity > 30) {
-        return res.status(400).json({ error: "One or more basket items are invalid." });
-      }
-      cleanItems.push({ item: product.name, quantity, unit_price: product.price, line_total: product.price * quantity });
-      total += product.price * quantity;
+    const ids=[...new Set(rawItems.map(item=>Number(item.id)))];
+    if(ids.length!==rawItems.length)return res.status(400).json({error:"Your basket contains duplicate products."});
+    const products=await pool.query("SELECT id,name,price,active FROM menu_products WHERE id=ANY($1::bigint[])",[ids]);
+    const byId=new Map(products.rows.map(p=>[Number(p.id),p]));
+    const cleanItems=[];let total=0;
+    for(const item of rawItems){
+      const id=Number(item.id),quantity=Number(item.quantity),product=byId.get(id);
+      if(!product||!product.active||!Number.isInteger(quantity)||quantity<1||quantity>30)return res.status(400).json({error:"One or more items are unavailable or invalid."});
+      const price=Number(product.price);cleanItems.push({product_id:id,item:product.name,quantity,unit_price:price,line_total:price*quantity});total+=price*quantity;
     }
-
-    const orderNumber = makeOrderNumber();
-    const result = await pool.query(
-      `INSERT INTO orders
-       (order_number, customer_name, phone, fulfillment_method, delivery_location, room_number,
-        payment_method, requested_time, scheduled_time, notes, subtotal, items, customer_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-       RETURNING order_number`,
-      [orderNumber, name, phone, method, method === "Delivery" ? location : null,
-       method === "Delivery" ? room : null, payment, requestedTime, scheduledTime, notes,
-       total, JSON.stringify(cleanItems), customerId]
-    );
-    res.status(201).json({ ok: true, order_number: result.rows[0].order_number, subtotal: total });
+    const orderNumber=makeOrderNumber();
+    const result=await pool.query("INSERT INTO orders (order_number,customer_name,phone,fulfillment_method,delivery_location,room_number,payment_method,requested_time,scheduled_time,notes,subtotal,items,customer_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING order_number",[orderNumber,name,phone,method,method==="Delivery"?location:null,method==="Delivery"?room:null,payment,requestedTime,scheduledTime,notes,total,JSON.stringify(cleanItems),customerId]);
+    res.status(201).json({ok:true,order_number:result.rows[0].order_number,subtotal:total});
   } catch (error) {
     console.error("Order submission failed:", error.message);
     res.status(500).json({ error: "We could not submit your order right now. Please try again." });
@@ -418,6 +405,24 @@ app.patch("/api/admin/staff/:id/active", adminAuth, async (req, res) => {
   } catch (error) { res.status(500).json({ error: "Could not update the staff account." }); }
 });
 
+
+app.get("/api/admin/products",adminAuth,async (_req,res)=>{
+  try{const r=await pool.query("SELECT * FROM menu_products ORDER BY sort_order,id");res.json({products:r.rows});}
+  catch(error){res.status(500).json({error:"Could not load products."});}
+});
+app.post("/api/admin/products",adminAuth,async (req,res)=>{
+  const b=req.body||{},name=String(b.name||"").trim(),category=String(b.category||""),description=String(b.description||""),unit=String(b.unit_label||""),tag=String(b.tag||""),image=String(b.image_url||""),price=Number(b.price);
+  if(name.length<2||name.length>100||!["Small chops","Drinks","Combos"].includes(category)||!Number.isFinite(price)||price<=0||price>100000||description.length>500||unit.length>40||tag.length>40||!/^https:\/\//i.test(image))return res.status(400).json({error:"Check the product details, price and HTTPS image URL."});
+  try{const r=await pool.query("INSERT INTO menu_products(name,category,description,price,unit_label,tag,image_url) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *",[name,category,description,price,unit,tag,image]);await recordStaffActivity("admin","product_created",req.admin.email||"Administrator",null,{product_id:r.rows[0].id,name});res.status(201).json({product:r.rows[0]});}
+  catch(error){console.error("Product create failed:",error.message);res.status(500).json({error:"Could not create product."});}
+});
+app.patch("/api/admin/products/:id",adminAuth,async (req,res)=>{
+  const id=Number(req.params.id),b=req.body||{},name=String(b.name||"").trim(),category=String(b.category||""),description=String(b.description||""),unit=String(b.unit_label||""),tag=String(b.tag||""),image=String(b.image_url||""),price=Number(b.price);
+  if(!Number.isSafeInteger(id)||id<1||name.length<2||name.length>100||!["Small chops","Drinks","Combos"].includes(category)||!Number.isFinite(price)||price<=0||price>100000||description.length>500||unit.length>40||tag.length>40||!/^https:\/\//i.test(image))return res.status(400).json({error:"Check the product details, price and HTTPS image URL."});
+  try{const r=await pool.query("UPDATE menu_products SET name=$1,category=$2,description=$3,price=$4,unit_label=$5,tag=$6,image_url=$7,active=$8,updated_at=NOW() WHERE id=$9 RETURNING *",[name,category,description,price,unit,tag,image,b.active!==false,id]);if(!r.rowCount)return res.status(404).json({error:"Product not found."});await recordStaffActivity("admin","product_updated",req.admin.email||"Administrator",null,{product_id:id,name,active:r.rows[0].active});res.json({product:r.rows[0]});}
+  catch(error){console.error("Product update failed:",error.message);res.status(500).json({error:"Could not update product."});}
+});
+
 app.get("/api/admin/overview", adminAuth, async (_req, res) => {
   try {
     const summary = await pool.query("SELECT COUNT(*)::int AS total_orders, COUNT(*) FILTER (WHERE status='Pending')::int AS pending, COUNT(*) FILTER (WHERE status='Completed')::int AS completed, COUNT(*) FILTER (WHERE status='Cancelled')::int AS cancelled, COALESCE(SUM(subtotal) FILTER (WHERE status='Completed'),0)::numeric(12,2) AS today_sales FROM orders WHERE created_at::date=CURRENT_DATE");
@@ -510,6 +515,35 @@ async function ensureCustomerSchema() {
     );
     CREATE INDEX IF NOT EXISTS staff_activity_created_idx ON staff_activity(created_at DESC);
     CREATE INDEX IF NOT EXISTS staff_activity_staff_idx ON staff_activity(staff_id,created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS menu_products (
+      id BIGSERIAL PRIMARY KEY,
+      name VARCHAR(100) NOT NULL,
+      category VARCHAR(30) NOT NULL CHECK(category IN ('Small chops','Drinks','Combos')),
+      description VARCHAR(500) NOT NULL DEFAULT '',
+      price NUMERIC(10,2) NOT NULL CHECK(price>0),
+      unit_label VARCHAR(40) NOT NULL DEFAULT '',
+      tag VARCHAR(40) NOT NULL DEFAULT '',
+      image_url TEXT NOT NULL,
+      active BOOLEAN NOT NULL DEFAULT TRUE,
+      track_inventory BOOLEAN NOT NULL DEFAULT FALSE,
+      stock_quantity INTEGER,
+      low_stock_threshold INTEGER NOT NULL DEFAULT 5,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    INSERT INTO menu_products(id,name,category,description,price,unit_label,tag,image_url,sort_order) VALUES
+    (1,'Golden Samosas','Small chops','Crispy pastry parcels with a tasty savoury filling.',25,'4 pieces','Fan favourite','https://images.unsplash.com/photo-1601050690117-94f5f6fa8bd7?auto=format&fit=crop&w=700&q=80',1),
+    (2,'Spring Rolls','Small chops','Golden, crunchy rolls packed with flavour.',25,'4 pieces','Crispy','https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=700&q=80',2),
+    (3,'Chicken Wings','Small chops','Juicy wings with a delicious savoury finish.',35,'4 pieces','','https://images.unsplash.com/photo-1527477396000-e27163b481c2?auto=format&fit=crop&w=700&q=80',3),
+    (4,'Sobolo','Drinks','A chilled, refreshing Ghanaian hibiscus drink.',15,'Bottle','Refreshing','https://images.unsplash.com/photo-1544145945-f90425340c7e?auto=format&fit=crop&w=700&q=80',4),
+    (5,'Fresh Juice','Drinks','A fruity drink to go with your favourite bites.',18,'Bottle','','https://images.unsplash.com/photo-1600271886742-f049cd451bba?auto=format&fit=crop&w=700&q=80',5),
+    (6,'Snack Box','Combos','A little mix of crunchy bites for your snack break.',55,'1 box','Great combo','https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&w=700&q=80',6),
+    (7,'Samosa & Sobolo','Combos','A crunchy bite paired with a chilled drink.',35,'Combo','Quick pick','https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=700&q=80',7),
+    (8,'Party Platter','Combos','A shareable selection for your small gathering.',95,'1 platter','For sharing','https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&w=700&q=80',8)
+    ON CONFLICT(id) DO NOTHING;
+    SELECT setval(pg_get_serial_sequence('menu_products','id'),GREATEST((SELECT COALESCE(MAX(id),1) FROM menu_products),1));
     CREATE TABLE IF NOT EXISTS customers (
       id BIGSERIAL PRIMARY KEY,
       full_name VARCHAR(100) NOT NULL,
