@@ -224,7 +224,7 @@ app.post("/api/orders", orderLimiter, async (req, res) => {
     if (method === "Delivery" && (!location || !room)) return res.status(400).json({ error: "Enter your UPSA location and room number." });
     if (!["Mobile Money", "Cash on delivery", "Cash on pickup"].includes(payment)) return res.status(400).json({ error: "Choose a payment preference." });
     if (requestedTime === "Schedule for later" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(scheduledTime || "")) return res.status(400).json({ error: "Choose a valid scheduled time." });
-    if (!rawItems.length || rawItems.length > 8) return res.status(400).json({ error: "Your basket is empty or invalid." });
+    if (!rawItems.length || rawItems.length > 30) return res.status(400).json({ error: "Your basket is empty or contains too many different products." });
 
     const ids=[...new Set(rawItems.map(item=>Number(item.id)))];
     if(ids.length!==rawItems.length)return res.status(400).json({error:"Your basket contains duplicate products."});
