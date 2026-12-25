@@ -98,119 +98,6 @@ app.get("/api/health", async (_req, res) => {
 const customerRegisterLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
 const customerLoginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false });
 
-const customerOtpSendLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 4, standardHeaders: true, legacyHeaders: false });
-const customerOtpVerifyLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false });
-
-function phoneForHubtel(value) {
-  const local = normalizePhone(value);
-  return local.startsWith("0") ? "233" + local.slice(1) : local;
-}
-async function requestHubtelOtp(action, payload) {
-  const clientId = process.env.HUBTEL_SMS_CLIENT_ID;
-  const clientSecret = process.env.HUBTEL_SMS_CLIENT_SECRET;
-  const senderId = process.env.HUBTEL_OTP_SENDER_ID;
-  if (!clientId || !clientSecret || !senderId) throw new Error("Phone verification is not configured yet. Please try again later.");
-  const response = await fetch("https://api-otp.hubtel.com/otp/" + action, {
-    method: "POST",
-    headers: {
-      Authorization: "Basic " + Buffer.from(clientId + ":" + clientSecret).toString("base64"),
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify(payload)
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const message = data.message || data.error || "Hubtel could not send or verify the code.";
-    throw new Error(String(message).slice(0, 180));
-  }
-  return data;
-}
-
-app.post("/api/customers/otp/send", customerOtpSendLimiter, async (req, res) => {
-  const phone = normalizePhone(req.body?.phone);
-  if (!/^0\\d{9}$/.test(phone)) return res.status(400).json({ error: "Enter a valid Ghana phone number, for example 024 123 4567." });
-  try {
-    const sent = await requestHubtelOtp("send", {
-      senderId: process.env.HUBTEL_OTP_SENDER_ID,
-      phoneNumber: phoneForHubtel(phone),
-      countryCode: "GH"
-    });
-    const data = sent.data || sent;
-    const requestId = String(data.requestId || data.request_id || "");
-    const prefix = String(data.prefix || "");
-    if (!requestId || !prefix) throw new Error("Hubtel did not return a valid verification request.");
-    await pool.query(
-      "INSERT INTO customer_otp_sessions(request_id,phone,prefix,expires_at) VALUES($1,$2,$3,NOW()+INTERVAL '10 minutes') ON CONFLICT(request_id) DO UPDATE SET phone=EXCLUDED.phone,prefix=EXCLUDED.prefix,verified_at=NULL,expires_at=EXCLUDED.expires_at,created_at=NOW()",
-      [requestId, phone, prefix]
-    );
-    res.set("Cache-Control", "no-store");
-    res.json({ ok: true, request_id: requestId, prefix, phone_hint: phone.slice(0, 3) + "••••" + phone.slice(-2) });
-  } catch (error) {
-    console.error("Customer OTP send failed:", error.message);
-    res.status(503).json({ error: error.message || "We could not send your code. Please try again." });
-  }
-});
-
-app.post("/api/customers/otp/verify", customerOtpVerifyLimiter, async (req, res) => {
-  const requestId = String(req.body?.request_id || "").trim();
-  const code = String(req.body?.code || "").replace(/\\D/g, "");
-  if (!requestId || requestId.length > 100 || !/^\\d{4,8}$/.test(code)) return res.status(400).json({ error: "Enter the verification code sent to your phone." });
-  try {
-    const session = await pool.query(
-      "SELECT request_id,phone,prefix FROM customer_otp_sessions WHERE request_id=$1 AND verified_at IS NULL AND expires_at>NOW()",
-      [requestId]
-    );
-    if (!session.rowCount) return res.status(400).json({ error: "This code has expired. Please request a new one." });
-    await requestHubtelOtp("verify", { requestId, prefix: session.rows[0].prefix, code });
-    await pool.query("UPDATE customer_otp_sessions SET verified_at=NOW() WHERE request_id=$1 AND verified_at IS NULL", [requestId]);
-    const customerResult = await pool.query(
-      "SELECT id,full_name,phone,delivery_location,room_number FROM customers WHERE phone=$1 LIMIT 1",
-      [session.rows[0].phone]
-    );
-    res.set("Cache-Control", "no-store");
-    if (customerResult.rowCount) {
-      return res.json({ ok: true, existing: true, token: customerToken(customerResult.rows[0]), customer: customerResult.rows[0] });
-    }
-    const signupToken = jwt.sign(
-      { role: "phone_signup", phone: session.rows[0].phone, requestId },
-      process.env.JWT_SECRET,
-      { expiresIn: "10m" }
-    );
-    return res.json({ ok: true, existing: false, signup_token: signupToken, phone: session.rows[0].phone });
-  } catch (error) {
-    console.error("Customer OTP verification failed:", error.message);
-    res.status(400).json({ error: error.message || "That code could not be verified. Check it and try again." });
-  }
-});
-
-app.post("/api/customers/otp/register", customerOtpVerifyLimiter, async (req, res) => {
-  const name = String(req.body?.full_name || "").trim();
-  const signupToken = String(req.body?.signup_token || "");
-  if (name.length < 2 || name.length > 100) return res.status(400).json({ error: "Enter your full name." });
-  try {
-    const signup = jwt.verify(signupToken, process.env.JWT_SECRET);
-    if (signup.role !== "phone_signup" || !signup.phone || !signup.requestId) throw new Error("Please verify your phone number again.");
-    const verified = await pool.query(
-      "SELECT request_id FROM customer_otp_sessions WHERE request_id=$1 AND phone=$2 AND verified_at IS NOT NULL AND expires_at>NOW()",
-      [signup.requestId, signup.phone]
-    );
-    if (!verified.rowCount) return res.status(400).json({ error: "Your phone verification has expired. Please request a new code." });
-    const created = await pool.query(
-      "INSERT INTO customers(full_name,phone,password_hash) VALUES($1,$2,NULL) RETURNING id,full_name,phone,delivery_location,room_number",
-      [name, signup.phone]
-    );
-    await pool.query("DELETE FROM customer_otp_sessions WHERE request_id=$1", [signup.requestId]);
-    res.set("Cache-Control", "no-store");
-    return res.status(201).json({ ok: true, token: customerToken(created.rows[0]), customer: created.rows[0] });
-  } catch (error) {
-    if (error.code === "23505") return res.status(409).json({ error: "An account with this phone number already exists. Please sign in with a new code." });
-    if (error.name === "TokenExpiredError" || error.name === "JsonWebTokenError") return res.status(400).json({ error: "Your phone verification has expired. Please request a new code." });
-    console.error("Customer OTP registration failed:", error.message);
-    res.status(500).json({ error: "We could not create your account right now. Please try again." });
-  }
-});
-
-
 app.post("/api/customers/register", customerRegisterLimiter, async (req, res) => {
   const name = String(req.body?.full_name || "").trim();
   const phone = normalizePhone(req.body?.phone);
@@ -288,7 +175,7 @@ app.patch("/api/customers/me", customerAuth, async (req, res) => {
 app.get("/api/customers/orders", customerAuth, async (req, res) => {
   try {
     const result = await pool.query(
-      "SELECT id, order_number, fulfillment_method, delivery_location, room_number, payment_method, subtotal, items, status, created_at, updated_at FROM orders WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 100",
+      "SELECT id, order_number, fulfillment_method, delivery_location, room_number, payment_method, subtotal, discount_amount, promo_code, points_earned, points_redeemed, items, status, created_at, updated_at FROM orders WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 100",
       [req.customer.customerId]
     );
     res.set("Cache-Control", "no-store");
@@ -296,6 +183,49 @@ app.get("/api/customers/orders", customerAuth, async (req, res) => {
   } catch (error) {
     console.error("Customer orders failed:", error.message);
     res.status(500).json({ error: "Could not load your orders." });
+  }
+});
+
+app.get("/api/customers/notifications", customerAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      "SELECT a.id,a.action,a.old_status,a.new_status,a.created_at,o.order_number FROM order_activity a JOIN orders o ON o.id=a.order_id WHERE o.customer_id=$1 ORDER BY a.created_at DESC LIMIT 100",
+      [req.customer.customerId]
+    );
+    res.set("Cache-Control", "no-store");
+    res.json({ notifications: result.rows });
+  } catch (error) {
+    console.error("Customer notifications failed:", error.message);
+    res.status(500).json({ error: "Could not load order updates." });
+  }
+});
+
+app.get("/api/customers/loyalty", customerAuth, async (req, res) => {
+  try {
+    const customer = await pool.query("SELECT loyalty_points FROM customers WHERE id=$1", [req.customer.customerId]);
+    const history = await pool.query("SELECT points,kind,description,created_at FROM loyalty_transactions WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 50", [req.customer.customerId]);
+    res.set("Cache-Control", "no-store");
+    res.json({ points: Number(customer.rows[0]?.loyalty_points || 0), history: history.rows, redemption_rate: "100 points = GH₵5.00" });
+  } catch (error) {
+    console.error("Customer loyalty failed:", error.message);
+    res.status(500).json({ error: "Could not load your rewards." });
+  }
+});
+
+app.post("/api/promos/validate", customerAuth, async (req, res) => {
+  const code = String(req.body?.code || "").trim().toUpperCase();
+  const subtotal = Number(req.body?.subtotal);
+  if (!/^[A-Z0-9-]{3,40}$/.test(code) || !Number.isFinite(subtotal) || subtotal <= 0) return res.status(400).json({ error: "Enter a valid promo code and order subtotal." });
+  try {
+    const result = await pool.query("SELECT * FROM promo_codes WHERE code=$1 AND active=TRUE AND starts_at<=NOW() AND (expires_at IS NULL OR expires_at>NOW()) AND (max_uses IS NULL OR used_count<max_uses)", [code]);
+    if (!result.rowCount) return res.status(404).json({ error: "This promo code is unavailable or has expired." });
+    const promo = result.rows[0];
+    if (subtotal < Number(promo.min_order_amount)) return res.status(400).json({ error: "This code requires a minimum order of GH₵" + Number(promo.min_order_amount).toFixed(2) + "." });
+    const discount = Math.min(subtotal, promo.discount_type === "percent" ? subtotal * Number(promo.discount_value) / 100 : Number(promo.discount_value));
+    res.json({ ok: true, code: promo.code, discount: Number(discount.toFixed(2)), message: "Promo code applied." });
+  } catch (error) {
+    console.error("Promo validation failed:", error.message);
+    res.status(500).json({ error: "Could not validate this promo code." });
   }
 });
 
@@ -354,10 +284,43 @@ app.post("/api/orders", orderLimiter, async (req, res) => {
         const price=Number(product.price);cleanItems.push({product_id:id,item:product.name,quantity,unit_price:price,line_total:price*quantity});total+=price*quantity;
         if(product.track_inventory)await client.query("UPDATE menu_products SET stock_quantity=stock_quantity-$1,updated_at=NOW() WHERE id=$2",[quantity,id]);
       }
+
+      const promoCode=String(body.promo_code||"").trim().toUpperCase();
+      const requestedPoints=Number(body.points_to_redeem||0);
+      if(!Number.isInteger(requestedPoints)||requestedPoints<0){await client.query("ROLLBACK");return res.status(400).json({error:"Invalid rewards points amount."});}
+      let discountAmount=0,pointsUsed=0,promoId=null;
+      if(promoCode){
+        const promoResult=await client.query("SELECT * FROM promo_codes WHERE code=$1 FOR UPDATE",[promoCode]);
+        if(!promoResult.rowCount){await client.query("ROLLBACK");return res.status(400).json({error:"This promo code is not valid."});}
+        const promo=promoResult.rows[0];
+        if(!promo.active||new Date(promo.starts_at)>new Date()||(promo.expires_at&&new Date(promo.expires_at)<=new Date())||(promo.max_uses!==null&&Number(promo.used_count)>=Number(promo.max_uses))){await client.query("ROLLBACK");return res.status(400).json({error:"This promo code is unavailable or has expired."});}
+        if(total<Number(promo.min_order_amount)){await client.query("ROLLBACK");return res.status(400).json({error:"This code requires a minimum order of GH₵"+Number(promo.min_order_amount).toFixed(2)+"."});}
+        promoId=promo.id;
+        discountAmount=Math.min(total,promo.discount_type==="percent"?total*Number(promo.discount_value)/100:Number(promo.discount_value));
+      }
+      if(requestedPoints>0){
+        const customerPoints=await client.query("SELECT loyalty_points FROM customers WHERE id=$1 FOR UPDATE",[customerId]);
+        const balance=Number(customerPoints.rows[0]?.loyalty_points||0);
+        if(requestedPoints>balance){await client.query("ROLLBACK");return res.status(400).json({error:"You do not have enough loyalty points."});}
+        const requestedBlocks=Math.floor(requestedPoints/100);
+        const usableBlocks=Math.min(requestedBlocks,Math.floor(Math.max(0,total-discountAmount)/5));
+        pointsUsed=usableBlocks*100;
+        discountAmount+=usableBlocks*5;
+      }
+      discountAmount=Number(Math.min(total,discountAmount).toFixed(2));
       const orderNumber=makeOrderNumber();
-      const result=await client.query("INSERT INTO orders (order_number,customer_name,phone,fulfillment_method,delivery_location,room_number,payment_method,requested_time,scheduled_time,notes,subtotal,items,customer_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING order_number",[orderNumber,name,phone,method,method==="Delivery"?location:null,method==="Delivery"?room:null,payment,requestedTime,scheduledTime,notes,total,JSON.stringify(cleanItems),customerId]);
+      const result=await client.query("INSERT INTO orders (order_number,customer_name,phone,fulfillment_method,delivery_location,room_number,payment_method,requested_time,scheduled_time,notes,subtotal,items,customer_id,promo_code,discount_amount,points_redeemed) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id,order_number",[orderNumber,name,phone,method,method==="Delivery"?location:null,method==="Delivery"?room:null,payment,requestedTime,scheduledTime,notes,total,JSON.stringify(cleanItems),customerId,promoCode||null,discountAmount,pointsUsed]);
+      if(promoId){
+        await client.query("UPDATE promo_codes SET used_count=used_count+1 WHERE id=$1",[promoId]);
+        await client.query("INSERT INTO promo_redemptions(promo_id,customer_id,order_id,discount_amount) VALUES($1,$2,$3,$4)",[promoId,customerId,result.rows[0].id,discountAmount]);
+      }
+      if(pointsUsed>0){
+        await client.query("UPDATE customers SET loyalty_points=loyalty_points-$1 WHERE id=$2",[pointsUsed,customerId]);
+        await client.query("INSERT INTO loyalty_transactions(customer_id,order_id,points,kind,description) VALUES($1,$2,$3,'redeemed',$4)",[customerId,result.rows[0].id,-pointsUsed,"Redeemed for GH₵"+(pointsUsed/100*5).toFixed(2)+" order discount"]);
+      }
+      await client.query("INSERT INTO order_activity(order_id,actor_role,action,new_status) VALUES($1,'system','order_placed','Pending')",[result.rows[0].id]);
       await client.query("COMMIT");
-      res.status(201).json({ok:true,order_number:result.rows[0].order_number,subtotal:total});
+      res.status(201).json({ok:true,order_number:result.rows[0].order_number,subtotal:total,discount:discountAmount,total_due:Number((total-discountAmount).toFixed(2)),points_redeemed:pointsUsed});
     }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
   } catch (error) {
     console.error("Order submission failed:", error.message);
@@ -420,6 +383,8 @@ app.patch("/api/admin/orders/:id/status", adminAuth, async (req, res) => {
     const oldStatus = previous.rows[0].status;
     const updated = await client.query("UPDATE orders SET status=$1,updated_at=NOW() WHERE id=$2 RETURNING id,status", [status,id]);
     if (oldStatus !== status) await client.query("INSERT INTO order_activity (order_id,actor_role,action,old_status,new_status) VALUES ($1,'admin','status_changed',$2,$3)", [id,oldStatus,status]);
+    if(status==="Completed"&&oldStatus!=="Completed") await awardLoyaltyPoints(client,id);
+    if(status==="Completed"&&oldStatus!=="Completed") await awardLoyaltyPoints(client,id);
     if(oldStatus!=="Cancelled"&&status==="Cancelled"){
       const orderItems=await client.query("SELECT items FROM orders WHERE id=$1",[id]);
       for(const item of (orderItems.rows[0]?.items||[])){
@@ -472,6 +437,20 @@ app.get("/api/staff/orders", staffAuth, async (_req, res) => {
     res.status(500).json({ error: "Could not load orders." });
   }
 });
+
+
+async function awardLoyaltyPoints(client, orderId) {
+  const orderResult=await client.query("SELECT customer_id,subtotal,discount_amount,status FROM orders WHERE id=$1 FOR UPDATE",[orderId]);
+  if(!orderResult.rowCount||!orderResult.rows[0].customer_id||orderResult.rows[0].status!=="Completed")return;
+  const order=orderResult.rows[0];
+  const points=Math.max(0,Math.floor(Number(order.subtotal)-Number(order.discount_amount||0)));
+  if(points<1)return;
+  const inserted=await client.query("INSERT INTO loyalty_transactions(customer_id,order_id,points,kind,description) VALUES($1,$2,$3,'earned','Points earned from completed order') ON CONFLICT DO NOTHING RETURNING id",[order.customer_id,orderId,points]);
+  if(inserted.rowCount){
+    await client.query("UPDATE customers SET loyalty_points=loyalty_points+$1 WHERE id=$2",[points,order.customer_id]);
+    await client.query("UPDATE orders SET points_earned=$1 WHERE id=$2",[points,orderId]);
+  }
+}
 
 app.patch("/api/staff/orders/:id/status", staffAuth, async (req, res) => {
   const status = String(req.body?.status || "");
@@ -586,6 +565,53 @@ app.patch("/api/admin/products/:id",adminAuth,async(req,res)=>{
     await recordStaffActivity("admin","product_updated",req.admin.email||"Administrator",null,{product_id:id,name,active:p.active,stock_quantity:p.stock_quantity});
     res.json({product:p});
   }catch(error){console.error("Product update failed:",error.message);res.status(500).json({error:"Could not update product."});}
+});
+
+
+app.get("/api/admin/promos", adminAuth, async (_req,res) => {
+  try {
+    const result = await pool.query("SELECT * FROM promo_codes ORDER BY created_at DESC");
+    res.json({ promos: result.rows });
+  } catch (error) { console.error("Promo list failed:",error.message);res.status(500).json({error:"Could not load promo codes."}); }
+});
+app.post("/api/admin/promos", adminAuth, async (req,res) => {
+  const code = String(req.body?.code || "").trim().toUpperCase();
+  const type = String(req.body?.discount_type || "");
+  const value = Number(req.body?.discount_value);
+  const minimum = Number(req.body?.min_order_amount || 0);
+  const maxUses = req.body?.max_uses === "" || req.body?.max_uses == null ? null : Number(req.body.max_uses);
+  const expires = req.body?.expires_at ? new Date(req.body.expires_at) : null;
+  if (!/^[A-Z0-9-]{3,40}$/.test(code) || !["percent","fixed"].includes(type) || !Number.isFinite(value) || value<=0 || (type==="percent"&&value>100) || !Number.isFinite(minimum) || minimum<0 || (maxUses!==null&&(!Number.isInteger(maxUses)||maxUses<1)) || (expires&&!Number.isFinite(expires.getTime()))) return res.status(400).json({error:"Check the promo code details and try again."});
+  try {
+    const result = await pool.query("INSERT INTO promo_codes(code,discount_type,discount_value,min_order_amount,max_uses,expires_at) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",[code,type,value,minimum,maxUses,expires]);
+    await recordStaffActivity("admin","promo_created",req.admin.email||"Administrator",null,{code});
+    res.status(201).json({ok:true,promo:result.rows[0]});
+  } catch(error) {
+    if(error.code==="23505")return res.status(409).json({error:"That promo code already exists."});
+    console.error("Promo create failed:",error.message);res.status(500).json({error:"Could not create the promo code."});
+  }
+});
+app.patch("/api/admin/promos/:id", adminAuth, async (req,res) => {
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<1||typeof req.body?.active!=="boolean")return res.status(400).json({error:"Invalid promo code update."});
+  try {
+    const result=await pool.query("UPDATE promo_codes SET active=$1 WHERE id=$2 RETURNING *",[req.body.active,id]);
+    if(!result.rowCount)return res.status(404).json({error:"Promo code not found."});
+    await recordStaffActivity("admin","promo_updated",req.admin.email||"Administrator",null,{code:result.rows[0].code,active:req.body.active});
+    res.json({ok:true,promo:result.rows[0]});
+  } catch(error){console.error("Promo update failed:",error.message);res.status(500).json({error:"Could not update the promo code."});}
+});
+
+app.get("/api/admin/reports/sales", adminAuth, async (req,res) => {
+  const from=String(req.query.from||"").trim(),to=String(req.query.to||"").trim();
+  const validDate=value=>/^\\d{4}-\\d{2}-\\d{2}$/.test(value)&&Number.isFinite(new Date(value+"T00:00:00Z").getTime());
+  if(!validDate(from)||!validDate(to)||from>to)return res.status(400).json({error:"Choose a valid date range."});
+  try {
+    const totals=await pool.query("SELECT COUNT(*)::int AS orders,COUNT(*) FILTER(WHERE status='Completed')::int AS completed,COUNT(*) FILTER(WHERE status='Cancelled')::int AS cancelled,COALESCE(SUM(subtotal-discount_amount) FILTER(WHERE status='Completed'),0)::numeric(12,2) AS sales,COALESCE(AVG(subtotal-discount_amount) FILTER(WHERE status='Completed'),0)::numeric(12,2) AS average_order,COALESCE(SUM(discount_amount) FILTER(WHERE status='Completed'),0)::numeric(12,2) AS discounts FROM orders WHERE created_at >= $1::date AND created_at < ($2::date + INTERVAL '1 day')",[from,to]);
+    const products=await pool.query("SELECT item->>'item' AS product,COALESCE(SUM((item->>'quantity')::int),0)::int AS quantity,COALESCE(SUM((item->>'line_total')::numeric),0)::numeric(12,2) AS gross_sales FROM orders o CROSS JOIN LATERAL jsonb_array_elements(o.items) item WHERE o.status='Completed' AND o.created_at >= $1::date AND o.created_at < ($2::date + INTERVAL '1 day') GROUP BY item->>'item' ORDER BY quantity DESC LIMIT 10",[from,to]);
+    const daily=await pool.query("SELECT created_at::date AS day,COUNT(*) FILTER(WHERE status='Completed')::int AS completed,COALESCE(SUM(subtotal-discount_amount) FILTER(WHERE status='Completed'),0)::numeric(12,2) AS sales FROM orders WHERE created_at >= $1::date AND created_at < ($2::date + INTERVAL '1 day') GROUP BY created_at::date ORDER BY day",[from,to]);
+    res.set("Cache-Control","no-store");res.json({summary:totals.rows[0],products:products.rows,daily:daily.rows});
+  } catch(error){console.error("Sales report failed:",error.message);res.status(500).json({error:"Could not generate the sales report."});}
 });
 
 app.get("/api/admin/overview", adminAuth, async (_req, res) => {
@@ -724,17 +750,47 @@ async function ensureCustomerSchema() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     ALTER TABLE customers ALTER COLUMN password_hash DROP NOT NULL;
-    CREATE TABLE IF NOT EXISTS customer_otp_sessions (
-      request_id VARCHAR(100) PRIMARY KEY,
-      phone VARCHAR(25) NOT NULL,
-      prefix VARCHAR(12) NOT NULL,
-      verified_at TIMESTAMPTZ,
-      expires_at TIMESTAMPTZ NOT NULL,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-    CREATE INDEX IF NOT EXISTS customer_otp_phone_idx ON customer_otp_sessions(phone,created_at DESC);
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_id BIGINT REFERENCES customers(id) ON DELETE SET NULL;
     CREATE INDEX IF NOT EXISTS orders_customer_id_idx ON orders(customer_id, created_at DESC);
+    ALTER TABLE customers ADD COLUMN IF NOT EXISTS loyalty_points INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS promo_code VARCHAR(40);
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(10,2) NOT NULL DEFAULT 0;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS points_earned INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS points_redeemed INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE IF NOT EXISTS promo_codes (
+      id BIGSERIAL PRIMARY KEY,
+      code VARCHAR(40) NOT NULL UNIQUE,
+      discount_type VARCHAR(12) NOT NULL CHECK (discount_type IN ('percent','fixed')),
+      discount_value NUMERIC(10,2) NOT NULL CHECK (discount_value > 0),
+      min_order_amount NUMERIC(10,2) NOT NULL DEFAULT 0,
+      max_uses INTEGER,
+      used_count INTEGER NOT NULL DEFAULT 0,
+      starts_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      expires_at TIMESTAMPTZ,
+      active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS promo_redemptions (
+      id BIGSERIAL PRIMARY KEY,
+      promo_id BIGINT NOT NULL REFERENCES promo_codes(id),
+      customer_id BIGINT REFERENCES customers(id) ON DELETE SET NULL,
+      order_id BIGINT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+      discount_amount NUMERIC(10,2) NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(promo_id,order_id)
+    );
+    CREATE TABLE IF NOT EXISTS loyalty_transactions (
+      id BIGSERIAL PRIMARY KEY,
+      customer_id BIGINT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+      order_id BIGINT REFERENCES orders(id) ON DELETE SET NULL,
+      points INTEGER NOT NULL,
+      kind VARCHAR(20) NOT NULL CHECK (kind IN ('earned','redeemed','adjustment')),
+      description TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS loyalty_order_kind_unique_idx ON loyalty_transactions(order_id,kind) WHERE order_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS loyalty_customer_created_idx ON loyalty_transactions(customer_id,created_at DESC);
+
   `);
 }
 const port = process.env.PORT || 3000;
