@@ -604,7 +604,7 @@ app.patch("/api/admin/promos/:id", adminAuth, async (req,res) => {
 
 app.get("/api/admin/reports/sales", adminAuth, async (req,res) => {
   const from=String(req.query.from||"").trim(),to=String(req.query.to||"").trim();
-  const validDate=value=>/^\\d{4}-\\d{2}-\\d{2}$/.test(value)&&Number.isFinite(new Date(value+"T00:00:00Z").getTime());
+  const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(new Date(value+"T00:00:00Z").getTime());
   if(!validDate(from)||!validDate(to)||from>to)return res.status(400).json({error:"Choose a valid date range."});
   try {
     const totals=await pool.query("SELECT COUNT(*)::int AS orders,COUNT(*) FILTER(WHERE status='Completed')::int AS completed,COUNT(*) FILTER(WHERE status='Cancelled')::int AS cancelled,COALESCE(SUM(subtotal-discount_amount) FILTER(WHERE status='Completed'),0)::numeric(12,2) AS sales,COALESCE(AVG(subtotal-discount_amount) FILTER(WHERE status='Completed'),0)::numeric(12,2) AS average_order,COALESCE(SUM(discount_amount) FILTER(WHERE status='Completed'),0)::numeric(12,2) AS discounts FROM orders WHERE created_at >= $1::date AND created_at < ($2::date + INTERVAL '1 day')",[from,to]);
