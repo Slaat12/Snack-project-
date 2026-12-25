@@ -384,7 +384,6 @@ app.patch("/api/admin/orders/:id/status", adminAuth, async (req, res) => {
     const updated = await client.query("UPDATE orders SET status=$1,updated_at=NOW() WHERE id=$2 RETURNING id,status", [status,id]);
     if (oldStatus !== status) await client.query("INSERT INTO order_activity (order_id,actor_role,action,old_status,new_status) VALUES ($1,'admin','status_changed',$2,$3)", [id,oldStatus,status]);
     if(status==="Completed"&&oldStatus!=="Completed") await awardLoyaltyPoints(client,id);
-    if(status==="Completed"&&oldStatus!=="Completed") await awardLoyaltyPoints(client,id);
     if(oldStatus!=="Cancelled"&&status==="Cancelled"){
       const orderItems=await client.query("SELECT items FROM orders WHERE id=$1",[id]);
       for(const item of (orderItems.rows[0]?.items||[])){
@@ -464,6 +463,7 @@ app.patch("/api/staff/orders/:id/status", staffAuth, async (req, res) => {
     const oldStatus = previous.rows[0].status;
     const updated = await client.query("UPDATE orders SET status=$1,updated_at=NOW() WHERE id=$2 RETURNING id,status", [status,id]);
     if (oldStatus !== status) await client.query("INSERT INTO order_activity (order_id,staff_id,actor_role,action,old_status,new_status) VALUES ($1,$2,'staff','status_changed',$3,$4)", [id,req.staff.staffId,oldStatus,status]);
+    if(status==="Completed"&&oldStatus!=="Completed") await awardLoyaltyPoints(client,id);
     if(oldStatus!=="Cancelled"&&status==="Cancelled"){
       const orderItems=await client.query("SELECT items FROM orders WHERE id=$1",[id]);
       for(const item of (orderItems.rows[0]?.items||[])){
