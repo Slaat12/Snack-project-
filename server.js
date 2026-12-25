@@ -288,7 +288,7 @@ app.post("/api/orders", orderLimiter, async (req, res) => {
       const promoCode=String(body.promo_code||"").trim().toUpperCase();
       const requestedPoints=Number(body.points_to_redeem||0);
       if(!Number.isInteger(requestedPoints)||requestedPoints<0){await client.query("ROLLBACK");return res.status(400).json({error:"Invalid rewards points amount."});}
-      let discountAmount=0,pointsUsed=0,promoId=null;
+      let discountAmount=0,promoDiscountAmount=0,pointsUsed=0,promoId=null;
       if(promoCode){
         const promoResult=await client.query("SELECT * FROM promo_codes WHERE code=$1 FOR UPDATE",[promoCode]);
         if(!promoResult.rowCount){await client.query("ROLLBACK");return res.status(400).json({error:"This promo code is not valid."});}
@@ -296,7 +296,8 @@ app.post("/api/orders", orderLimiter, async (req, res) => {
         if(!promo.active||new Date(promo.starts_at)>new Date()||(promo.expires_at&&new Date(promo.expires_at)<=new Date())||(promo.max_uses!==null&&Number(promo.used_count)>=Number(promo.max_uses))){await client.query("ROLLBACK");return res.status(400).json({error:"This promo code is unavailable or has expired."});}
         if(total<Number(promo.min_order_amount)){await client.query("ROLLBACK");return res.status(400).json({error:"This code requires a minimum order of GH₵"+Number(promo.min_order_amount).toFixed(2)+"."});}
         promoId=promo.id;
-        discountAmount=Math.min(total,promo.discount_type==="percent"?total*Number(promo.discount_value)/100:Number(promo.discount_value));
+        promoDiscountAmount=Math.min(total,promo.discount_type==="percent"?total*Number(promo.discount_value)/100:Number(promo.discount_value));
+        discountAmount=promoDiscountAmount;
       }
       if(requestedPoints>0){
         const customerPoints=await client.query("SELECT loyalty_points FROM customers WHERE id=$1 FOR UPDATE",[customerId]);
@@ -312,7 +313,7 @@ app.post("/api/orders", orderLimiter, async (req, res) => {
       const result=await client.query("INSERT INTO orders (order_number,customer_name,phone,fulfillment_method,delivery_location,room_number,payment_method,requested_time,scheduled_time,notes,subtotal,items,customer_id,promo_code,discount_amount,points_redeemed) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id,order_number",[orderNumber,name,phone,method,method==="Delivery"?location:null,method==="Delivery"?room:null,payment,requestedTime,scheduledTime,notes,total,JSON.stringify(cleanItems),customerId,promoCode||null,discountAmount,pointsUsed]);
       if(promoId){
         await client.query("UPDATE promo_codes SET used_count=used_count+1 WHERE id=$1",[promoId]);
-        await client.query("INSERT INTO promo_redemptions(promo_id,customer_id,order_id,discount_amount) VALUES($1,$2,$3,$4)",[promoId,customerId,result.rows[0].id,discountAmount]);
+        await client.query("INSERT INTO promo_redemptions(promo_id,customer_id,order_id,discount_amount) VALUES($1,$2,$3,$4)",[promoId,customerId,result.rows[0].id,promoDiscountAmount]);
       }
       if(pointsUsed>0){
         await client.query("UPDATE customers SET loyalty_points=loyalty_points-$1 WHERE id=$2",[pointsUsed,customerId]);
@@ -616,8 +617,8 @@ app.get("/api/admin/reports/sales", adminAuth, async (req,res) => {
 
 app.get("/api/admin/overview", adminAuth, async (_req, res) => {
   try {
-    const summary = await pool.query("SELECT COUNT(*)::int AS total_orders, COUNT(*) FILTER (WHERE status='Pending')::int AS pending, COUNT(*) FILTER (WHERE status='Completed')::int AS completed, COUNT(*) FILTER (WHERE status='Cancelled')::int AS cancelled, COALESCE(SUM(subtotal) FILTER (WHERE status='Completed'),0)::numeric(12,2) AS today_sales FROM orders WHERE created_at::date=CURRENT_DATE");
-    const daily = await pool.query("SELECT created_at::date AS day,COUNT(*)::int AS orders,COUNT(*) FILTER (WHERE status='Completed')::int AS completed,COUNT(*) FILTER (WHERE status='Cancelled')::int AS cancelled,COALESCE(SUM(subtotal) FILTER (WHERE status='Completed'),0)::numeric(12,2) AS sales FROM orders WHERE created_at >= CURRENT_DATE - INTERVAL '6 days' GROUP BY created_at::date ORDER BY day DESC");
+    const summary = await pool.query("SELECT COUNT(*)::int AS total_orders, COUNT(*) FILTER (WHERE status='Pending')::int AS pending, COUNT(*) FILTER (WHERE status='Completed')::int AS completed, COUNT(*) FILTER (WHERE status='Cancelled')::int AS cancelled, COALESCE(SUM(subtotal-discount_amount) FILTER (WHERE status='Completed'),0)::numeric(12,2) AS today_sales FROM orders WHERE created_at::date=CURRENT_DATE");
+    const daily = await pool.query("SELECT created_at::date AS day,COUNT(*)::int AS orders,COUNT(*) FILTER (WHERE status='Completed')::int AS completed,COUNT(*) FILTER (WHERE status='Cancelled')::int AS cancelled,COALESCE(SUM(subtotal-discount_amount) FILTER (WHERE status='Completed'),0)::numeric(12,2) AS sales FROM orders WHERE created_at >= CURRENT_DATE - INTERVAL '6 days' GROUP BY created_at::date ORDER BY day DESC");
     const staff = await pool.query("SELECT s.id,s.full_name,s.email,s.active,COUNT(DISTINCT a.order_id) FILTER (WHERE a.new_status='Completed')::int AS completed_orders,COUNT(DISTINCT a.order_id) FILTER (WHERE a.new_status='Cancelled')::int AS cancelled_orders,COUNT(a.id)::int AS actions FROM staff_users s LEFT JOIN order_activity a ON a.staff_id=s.id AND a.created_at::date=CURRENT_DATE GROUP BY s.id ORDER BY completed_orders DESC,s.full_name");
     const activity = await pool.query(`
       SELECT * FROM (
