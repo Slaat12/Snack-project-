@@ -98,6 +98,119 @@ app.get("/api/health", async (_req, res) => {
 const customerRegisterLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
 const customerLoginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false });
 
+const customerOtpSendLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 4, standardHeaders: true, legacyHeaders: false });
+const customerOtpVerifyLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false });
+
+function phoneForHubtel(value) {
+  const local = normalizePhone(value);
+  return local.startsWith("0") ? "233" + local.slice(1) : local;
+}
+async function requestHubtelOtp(action, payload) {
+  const clientId = process.env.HUBTEL_SMS_CLIENT_ID;
+  const clientSecret = process.env.HUBTEL_SMS_CLIENT_SECRET;
+  const senderId = process.env.HUBTEL_OTP_SENDER_ID;
+  if (!clientId || !clientSecret || !senderId) throw new Error("Phone verification is not configured yet. Please try again later.");
+  const response = await fetch("https://api-otp.hubtel.com/otp/" + action, {
+    method: "POST",
+    headers: {
+      Authorization: "Basic " + Buffer.from(clientId + ":" + clientSecret).toString("base64"),
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(payload)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = data.message || data.error || "Hubtel could not send or verify the code.";
+    throw new Error(String(message).slice(0, 180));
+  }
+  return data;
+}
+
+app.post("/api/customers/otp/send", customerOtpSendLimiter, async (req, res) => {
+  const phone = normalizePhone(req.body?.phone);
+  if (!/^0\\d{9}$/.test(phone)) return res.status(400).json({ error: "Enter a valid Ghana phone number, for example 024 123 4567." });
+  try {
+    const sent = await requestHubtelOtp("send", {
+      senderId: process.env.HUBTEL_OTP_SENDER_ID,
+      phoneNumber: phoneForHubtel(phone),
+      countryCode: "GH"
+    });
+    const data = sent.data || sent;
+    const requestId = String(data.requestId || data.request_id || "");
+    const prefix = String(data.prefix || "");
+    if (!requestId || !prefix) throw new Error("Hubtel did not return a valid verification request.");
+    await pool.query(
+      "INSERT INTO customer_otp_sessions(request_id,phone,prefix,expires_at) VALUES($1,$2,$3,NOW()+INTERVAL '10 minutes') ON CONFLICT(request_id) DO UPDATE SET phone=EXCLUDED.phone,prefix=EXCLUDED.prefix,verified_at=NULL,expires_at=EXCLUDED.expires_at,created_at=NOW()",
+      [requestId, phone, prefix]
+    );
+    res.set("Cache-Control", "no-store");
+    res.json({ ok: true, request_id: requestId, prefix, phone_hint: phone.slice(0, 3) + "••••" + phone.slice(-2) });
+  } catch (error) {
+    console.error("Customer OTP send failed:", error.message);
+    res.status(503).json({ error: error.message || "We could not send your code. Please try again." });
+  }
+});
+
+app.post("/api/customers/otp/verify", customerOtpVerifyLimiter, async (req, res) => {
+  const requestId = String(req.body?.request_id || "").trim();
+  const code = String(req.body?.code || "").replace(/\\D/g, "");
+  if (!requestId || requestId.length > 100 || !/^\\d{4,8}$/.test(code)) return res.status(400).json({ error: "Enter the verification code sent to your phone." });
+  try {
+    const session = await pool.query(
+      "SELECT request_id,phone,prefix FROM customer_otp_sessions WHERE request_id=$1 AND verified_at IS NULL AND expires_at>NOW()",
+      [requestId]
+    );
+    if (!session.rowCount) return res.status(400).json({ error: "This code has expired. Please request a new one." });
+    await requestHubtelOtp("verify", { requestId, prefix: session.rows[0].prefix, code });
+    await pool.query("UPDATE customer_otp_sessions SET verified_at=NOW() WHERE request_id=$1 AND verified_at IS NULL", [requestId]);
+    const customerResult = await pool.query(
+      "SELECT id,full_name,phone,delivery_location,room_number FROM customers WHERE phone=$1 LIMIT 1",
+      [session.rows[0].phone]
+    );
+    res.set("Cache-Control", "no-store");
+    if (customerResult.rowCount) {
+      return res.json({ ok: true, existing: true, token: customerToken(customerResult.rows[0]), customer: customerResult.rows[0] });
+    }
+    const signupToken = jwt.sign(
+      { role: "phone_signup", phone: session.rows[0].phone, requestId },
+      process.env.JWT_SECRET,
+      { expiresIn: "10m" }
+    );
+    return res.json({ ok: true, existing: false, signup_token: signupToken, phone: session.rows[0].phone });
+  } catch (error) {
+    console.error("Customer OTP verification failed:", error.message);
+    res.status(400).json({ error: error.message || "That code could not be verified. Check it and try again." });
+  }
+});
+
+app.post("/api/customers/otp/register", customerOtpVerifyLimiter, async (req, res) => {
+  const name = String(req.body?.full_name || "").trim();
+  const signupToken = String(req.body?.signup_token || "");
+  if (name.length < 2 || name.length > 100) return res.status(400).json({ error: "Enter your full name." });
+  try {
+    const signup = jwt.verify(signupToken, process.env.JWT_SECRET);
+    if (signup.role !== "phone_signup" || !signup.phone || !signup.requestId) throw new Error("Please verify your phone number again.");
+    const verified = await pool.query(
+      "SELECT request_id FROM customer_otp_sessions WHERE request_id=$1 AND phone=$2 AND verified_at IS NOT NULL AND expires_at>NOW()",
+      [signup.requestId, signup.phone]
+    );
+    if (!verified.rowCount) return res.status(400).json({ error: "Your phone verification has expired. Please request a new code." });
+    const created = await pool.query(
+      "INSERT INTO customers(full_name,phone,password_hash) VALUES($1,$2,NULL) RETURNING id,full_name,phone,delivery_location,room_number",
+      [name, signup.phone]
+    );
+    await pool.query("DELETE FROM customer_otp_sessions WHERE request_id=$1", [signup.requestId]);
+    res.set("Cache-Control", "no-store");
+    return res.status(201).json({ ok: true, token: customerToken(created.rows[0]), customer: created.rows[0] });
+  } catch (error) {
+    if (error.code === "23505") return res.status(409).json({ error: "An account with this phone number already exists. Please sign in with a new code." });
+    if (error.name === "TokenExpiredError" || error.name === "JsonWebTokenError") return res.status(400).json({ error: "Your phone verification has expired. Please request a new code." });
+    console.error("Customer OTP registration failed:", error.message);
+    res.status(500).json({ error: "We could not create your account right now. Please try again." });
+  }
+});
+
+
 app.post("/api/customers/register", customerRegisterLimiter, async (req, res) => {
   const name = String(req.body?.full_name || "").trim();
   const phone = normalizePhone(req.body?.phone);
@@ -610,6 +723,16 @@ async function ensureCustomerSchema() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE customers ALTER COLUMN password_hash DROP NOT NULL;
+    CREATE TABLE IF NOT EXISTS customer_otp_sessions (
+      request_id VARCHAR(100) PRIMARY KEY,
+      phone VARCHAR(25) NOT NULL,
+      prefix VARCHAR(12) NOT NULL,
+      verified_at TIMESTAMPTZ,
+      expires_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS customer_otp_phone_idx ON customer_otp_sessions(phone,created_at DESC);
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_id BIGINT REFERENCES customers(id) ON DELETE SET NULL;
     CREATE INDEX IF NOT EXISTS orders_customer_id_idx ON orders(customer_id, created_at DESC);
   `);
