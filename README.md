@@ -1,34 +1,62 @@
-# Snack O'Clock demo
+# Snack O'Clock
 
-A responsive, interactive static ordering prototype for presenting the Snack O'Clock concept.
+Snack O'Clock is a UPSA-only small-chops ordering website with customer accounts, an order queue for staff, and an administrator dashboard.
 
-## Deploy to Render
+## How the app is hosted
 
-1. Open Render and choose **New + → Static Site**.
-2. Connect this GitHub repository: `Slaat12/Snack-project-`.
-3. Use the branch containing this commit (usually `main`).
-4. Leave the build command blank.
-5. Set the publish directory to `.`.
-6. Deploy. Render will provide a public `onrender.com` URL.
+The Node.js/Express web service serves the website and its API from one Render service. PostgreSQL data is stored in Neon.
 
-The repository also includes a `render.yaml` blueprint for a static site named `snack-oclock-demo`.
+- Customer sign-in and registration: `/account.html`
+- Customer menu and checkout: `/menu.html`
+- Customer order tracking: `/track.html`
+- Administrator dashboard: `/admin-dashboard.html`
+- Staff order manager: `/admin.html`
+- Health check: `/api/health`
 
-## Prototype features
+## Deploy on Render
 
-- Responsive homepage and menu
-- Category filters for small chops, drinks and combos
-- Add/remove items, quantity controls and basket subtotal
-- Checkout with customer name, phone, delivery or pickup, delivery address, landmark, requested timing, payment preference and order notes
-- Demo order confirmation and reference number
-- Demo orders saved in the visitor's browser using localStorage
+Use a **Web Service**, not a Static Site.
 
-## Demo limitations
+- Repository: `Slaat12/Snack-project-`
+- Runtime: Node
+- Build command: `npm install`
+- Start command: `npm start`
+- Health check path: `/api/health`
 
-- Menu products and prices are placeholders. Confirm the real Snack O'Clock menu and prices before launch.
-- Checkout does not send an order to the business. It saves a demo record only in the visitor's browser.
-- No Mobile Money or card payment is processed.
-- Delivery fees are not automatically calculated; the fee is confirmed by the business.
-- No real customer accounts, admin dashboard, order notifications, database or live tracking are connected.
-- Product photos load from Unsplash and need an internet connection.
+Set these environment variables in Render:
 
-This prototype is for presentation and feedback only, not live ordering or payment.
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | Neon PostgreSQL connection string for `snack_oclock_db` |
+| `ADMIN_EMAIL` | Administrator sign-in email |
+| `ADMIN_PASSWORD` | Strong administrator password |
+| `JWT_SECRET` | Long, private signing secret for login sessions |
+
+Never commit database credentials or passwords to GitHub. The server creates and updates the application tables when it starts. The SQL in `db/schema.sql` contains the base schema and can also be run in the Neon SQL Editor when setting up a fresh database.
+
+## Accounts and order flow
+
+1. Customers create an account or sign in at `/account.html`.
+2. Customers browse the menu, add products to their basket, and submit an order from `/menu.html`.
+3. Orders are stored in Neon and appear in the shared staff order queue at `/admin.html`.
+4. Staff update order statuses. Customers can see updates in their account and use the order reference plus their phone number on `/track.html`.
+5. Administrators use `/admin-dashboard.html` to manage staff, menu products, promo codes, activity, and sales reports.
+
+## Product photos
+
+New menu products require an uploaded JPG, PNG, or WebP image. Images are stored by the backend and served through the menu image endpoint. The administrator dashboard accepts photos up to 5 MB.
+
+## Payments and delivery
+
+The checkout records the customer's payment preference. It does not collect Mobile Money credentials or process online payments. Delivery fees are confirmed by the business. Delivery is limited to UPSA locations entered by the customer at checkout.
+
+## Local development
+
+Install dependencies and start the Node service:
+
+```bash
+npm install
+npm start
+```
+
+Provide the four Render environment variables locally before starting the server. The service listens on the port supplied by the hosting environment, or port 3000 when run locally.
