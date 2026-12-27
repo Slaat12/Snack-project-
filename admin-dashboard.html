@@ -98,7 +98,7 @@ body.desktop-view .top-actions .avatar{display:grid}
 <script>
 function syncDashboardLayout(){document.body.classList.toggle("desktop-view",window.innerWidth>650)}
 syncDashboardLayout();window.addEventListener("resize",syncDashboardLayout);
-let token=sessionStorage.getItem("snackAdminToken")||"",timer=null;const $=id=>document.getElementById(id);const money=n=>"GH₵"+Number(n||0).toFixed(2);const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));const date=s=>new Date(s).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"});
+let token=sessionStorage.getItem("snackAdminToken")||"",timer=null,editingProductActive=true;const $=id=>document.getElementById(id);const money=n=>"GH₵"+Number(n||0).toFixed(2);const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));const date=s=>new Date(s).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"});
 async function api(url,options={}){const r=await fetch(url,{...options,headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{}),...(options.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Request failed");return d}
 function error(msg){$("loginError").textContent=msg;$("loginError").style.display="block"}
 const pageTitles={overview:"Dashboard overview",team:"Staff management",performance:"Staff performance",activity:"Activity log",menu:"Menu management",promos:"Promo codes",reports:"Sales reports"};
@@ -117,7 +117,7 @@ async function runSalesReport(){setDefaultReportDates();$("reportMessage").textC
 $("runReport").addEventListener("click",runSalesReport);
 async function toggleStaff(id,active){if(!confirm(active?"Activate this employee account?":"Deactivate this employee account?"))return;try{await api("/api/admin/staff/"+id+"/active",{method:"PATCH",body:JSON.stringify({active})});await load()}catch(e){alert(e.message)}}
 
-function resetProductForm(){ $("productForm").reset();$("productId").value="";$("productStock").value="0";$("productLow").value="5";$("productMessage").textContent="";$("saveProduct").textContent="Save product";$("productImagePreview").style.display="none";$("productImagePreview").removeAttribute("src");$("productImagePreviewWrap").textContent="Choose a JPG, PNG or WebP photo, up to 5 MB. A photo is required when adding a new product."; }
+function resetProductForm(){ editingProductActive=true;$("productForm").reset();$("productId").value="";$("productStock").value="0";$("productLow").value="5";$("productMessage").textContent="";$("saveProduct").textContent="Save product";$("productImagePreview").style.display="none";$("productImagePreview").removeAttribute("src");$("productImagePreviewWrap").textContent="Choose a JPG, PNG or WebP photo, up to 5 MB. A photo is required when adding a new product."; }
 async function loadProducts(){
  try{
   const d=await api("/api/admin/products"),products=d.products||[];
@@ -130,7 +130,7 @@ async function loadProducts(){
 async function editProduct(id){
  try{
   const d=await api("/api/admin/products"),p=(d.products||[]).find(x=>Number(x.id)===Number(id));if(!p)return;
-  $("productId").value=p.id;$("productName").value=p.name;$("productCategory").value=p.category;$("productPrice").value=p.price;$("productUnit").value=p.unit_label||"";$("productDescription").value=p.description||"";$("productTag").value=p.tag||"";$("productImage").value="";$("productImagePreview").src=p.image_url;$("productImagePreview").style.display="block";$("productImagePreviewWrap").textContent="Current photo. Choose another file only if you want to replace it.";$("trackInventory").checked=!!p.track_inventory;$("productStock").value=p.stock_quantity??0;$("productLow").value=p.low_stock_threshold??5;$("saveProduct").textContent="Update product";$("productMessage").textContent="Editing "+p.name;
+  editingProductActive=!!p.active;$("productId").value=p.id;$("productName").value=p.name;$("productCategory").value=p.category;$("productPrice").value=p.price;$("productUnit").value=p.unit_label||"";$("productDescription").value=p.description||"";$("productTag").value=p.tag||"";$("productImage").value="";$("productImagePreview").src=p.image_url;$("productImagePreview").style.display="block";$("productImagePreviewWrap").textContent="Current photo. Choose another file only if you want to replace it.";$("trackInventory").checked=!!p.track_inventory;$("productStock").value=p.stock_quantity??0;$("productLow").value=p.low_stock_threshold??5;$("saveProduct").textContent="Update product";$("productMessage").textContent="Editing "+p.name;
   $("productForm").scrollIntoView({behavior:"smooth",block:"start"});
  }catch(e){$("productMessage").textContent=e.message;}
 }
@@ -148,7 +148,7 @@ $("productImage").addEventListener("change",()=>{
 $("productForm").addEventListener("submit",async e=>{
  e.preventDefault();$("productMessage").textContent="Saving...";
  const id=$("productId").value,file=$("productImage").files[0];
- const payload={name:$("productName").value.trim(),category:$("productCategory").value,price:Number($("productPrice").value),unit_label:$("productUnit").value.trim(),description:$("productDescription").value.trim(),tag:$("productTag").value.trim(),track_inventory:$("trackInventory").checked,stock_quantity:Number($("productStock").value),low_stock_threshold:Number($("productLow").value),active:true};
+ const payload={name:$("productName").value.trim(),category:$("productCategory").value,price:Number($("productPrice").value),unit_label:$("productUnit").value.trim(),description:$("productDescription").value.trim(),tag:$("productTag").value.trim(),track_inventory:$("trackInventory").checked,stock_quantity:Number($("productStock").value),low_stock_threshold:Number($("productLow").value),active:editingProductActive};
  try{
   if(file){
    if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>5*1024*1024)throw Error("Choose a JPG, PNG or WebP photo no larger than 5 MB.");
